@@ -1,19 +1,23 @@
 //! configdiff: semantic diff for config files (TOML/YAML/JSON/INI/.env).
 
 mod diff;
+mod documents;
 mod error;
 mod options;
 mod parse;
 mod path;
+mod set;
 mod value;
 
 pub mod render;
 
 pub use diff::{Change, ChangeKind, Diff, Summary, diff};
+pub use documents::diff_streams;
 pub use error::Error;
 pub use options::{ArrayStrategy, DiffOptions};
 pub use parse::{Format, parse, parse_auto, parse_stream, parse_stream_auto};
 pub use path::{Path, Segment};
+pub use set::{Entry, SetDiff, Status};
 pub use value::{Map, Value};
 
 // Parse two documents (inferring format when not given) and diff them.

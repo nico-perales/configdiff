@@ -83,6 +83,19 @@ pub fn diff(old: &Value, new: &Value, opts: &DiffOptions) -> Diff {
     Diff { changes }
 }
 
+// A whole document that exists on one side only, rooted at the document itself.
+pub(crate) fn whole_added(value: &Value, opts: &DiffOptions) -> Diff {
+    let mut changes = Vec::new();
+    emit_added(value, &Path::root(), 0, opts, &mut changes);
+    Diff { changes }
+}
+
+pub(crate) fn whole_removed(value: &Value, opts: &DiffOptions) -> Diff {
+    let mut changes = Vec::new();
+    emit_removed(value, &Path::root(), 0, opts, &mut changes);
+    Diff { changes }
+}
+
 fn diff_values(
     old: &Value,
     new: &Value,
@@ -139,7 +152,7 @@ fn diff_values(
 
 // Records an addition, expanding subtrees leaf-by-leaf when opts.expand is set.
 fn emit_added(value: &Value, path: &Path, depth: usize, opts: &DiffOptions, out: &mut Vec<Change>) {
-    if opts.is_ignored(&path.match_string()) {
+    if !path.is_root() && opts.is_ignored(&path.match_string()) {
         return;
     }
     if opts.expand && depth < MAX_DEPTH {
@@ -173,7 +186,7 @@ fn emit_removed(
     opts: &DiffOptions,
     out: &mut Vec<Change>,
 ) {
-    if opts.is_ignored(&path.match_string()) {
+    if !path.is_root() && opts.is_ignored(&path.match_string()) {
         return;
     }
     if opts.expand && depth < MAX_DEPTH {
