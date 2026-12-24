@@ -50,7 +50,106 @@ const SMALL_CHANGE: &[(&str, &str)] = &[
     ("b.json", r#"{"port": 9090}"#),
 ];
 
+const STREAMS: &[(&str, &str)] = &[
+    (
+        "a.yaml",
+        "\
+kind: Deployment
+metadata: {name: web, namespace: default}
+spec: {replicas: 2}
+---
+kind: ConfigMap
+metadata: {name: app-7h2k9mt8b4}
+data: {LOG_LEVEL: info}
+---
+kind: Service
+metadata: {name: old}
+",
+    ),
+    (
+        "b.yaml",
+        "\
+kind: ConfigMap
+metadata: {name: app-b5d2g8m4kf}
+data: {LOG_LEVEL: debug}
+---
+kind: Deployment
+metadata: {name: web, namespace: default}
+spec: {replicas: 3}
+---
+kind: Service
+metadata: {name: api}
+",
+    ),
+];
+
+const TWO_SERVICES: &str =
+    "kind: Service\nmetadata: {name: api}\n---\nkind: Service\nmetadata: {name: web}\n";
+
 const CASES: &[Case] = &[
+    Case {
+        name: "stream_pretty",
+        files: STREAMS,
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "--color", "never"],
+    },
+    Case {
+        name: "stream_color",
+        files: STREAMS,
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "--color", "always"],
+    },
+    Case {
+        name: "stream_json",
+        files: STREAMS,
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "-o", "json", "--color", "never"],
+    },
+    Case {
+        name: "stream_expand",
+        files: STREAMS,
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "--expand", "--color", "never"],
+    },
+    Case {
+        name: "stream_trailing_marker",
+        files: &[("a.yaml", "a: 1\n---\n"), ("b.yaml", "a: 2\n")],
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "--color", "never"],
+    },
+    Case {
+        name: "stream_vs_single",
+        files: &[
+            ("a.yaml", TWO_SERVICES),
+            ("b.yaml", "kind: Service\nmetadata: {name: web}\n"),
+        ],
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "--color", "never"],
+    },
+    Case {
+        name: "stream_vs_empty",
+        files: &[("a.yaml", ""), ("b.yaml", TWO_SERVICES)],
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "--color", "never"],
+    },
+    Case {
+        name: "stream_broken_document",
+        files: &[
+            ("a.yaml", TWO_SERVICES),
+            ("b.yaml", "a: 1\n---\nb: [1\n---\nc: 3\n"),
+        ],
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "--color", "never"],
+    },
+    Case {
+        name: "documents_flag",
+        files: &[
+            ("a.yaml", "kind: Deployment\nmetadata: {name: web}\n"),
+            ("b.yaml", "kind: Service\nmetadata: {name: web}\n"),
+        ],
+        stdin: None,
+        args: &["a.yaml", "b.yaml", "--documents", "--color", "never"],
+    },
     Case {
         name: "json_pretty",
         files: JSON_PAIR,

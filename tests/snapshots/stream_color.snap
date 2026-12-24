@@ -1,0 +1,14 @@
+exit: 1
+--- stdout ---
+[33m~ [0m[1mDeployment default/web[0m
+    [33m~ [0m[1mspec.replicas[0m: 2 [2m->[0m 3
+[33m~ [0m[1mConfigMap app-7h2k9mt8b4[0m [2m->[0m [1mConfigMap app-b5d2g8m4kf[0m
+    [33m~ [0m[1mmetadata.name[0m: "app-7h2k9mt8b4" [2m->[0m "app-b5d2g8m4kf"
+    [33m~ [0m[1mdata.LOG_LEVEL[0m: "info" [2m->[0m "debug"
+[31m- [0m[1mService old[0m
+[32m+ [0m[1mService api[0m
+
+5 changes in 4 documents
+
+--- stderr ---
+

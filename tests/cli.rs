@@ -226,3 +226,86 @@ fn both_inputs_from_stdin_is_an_error() {
     assert!(out.stdout.is_empty());
     assert_eq!(out.status.code(), Some(2));
 }
+
+const DEPLOYMENT: &str = "kind: Deployment\nmetadata: {name: web}\n";
+const SERVICE: &str = "kind: Service\nmetadata: {name: web}\n";
+
+#[test]
+fn documents_flag_is_opt_in_for_single_documents() {
+    let a = temp_file("od_a.yaml", DEPLOYMENT);
+    let b = temp_file("od_b.yaml", SERVICE);
+    let out = bin()
+        .arg(&a)
+        .arg(&b)
+        .args(["--color", "never"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "~ kind: \"Deployment\" -> \"Service\"\n\n1 change: ~1\n"
+    );
+}
+
+#[test]
+fn a_list_is_only_expanded_in_set_mode() {
+    let list = |port| {
+        format!(
+            "kind: List\nitems:\n  - kind: Service\n    metadata: {{name: web}}\n    port: {port}\n"
+        )
+    };
+    let a = temp_file("li_a.yaml", &list(80));
+    let b = temp_file("li_b.yaml", &list(443));
+    let run = |extra: &[&str]| {
+        let out = bin()
+            .arg(&a)
+            .arg(&b)
+            .args(["--color", "never"])
+            .args(extra)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let plain = run(&[]);
+    assert!(plain.starts_with("- items[0]: "), "{plain}");
+    assert_eq!(
+        run(&["--documents"]),
+        "~ Service web\n    ~ port: 80 -> 443\n\n1 change in 1 document\n"
+    );
+}
+
+#[test]
+fn fail_on_looks_inside_every_document() {
+    let a = temp_file("fd_a.yaml", DEPLOYMENT);
+    let b = temp_file("fd_b.yaml", &format!("{DEPLOYMENT}---\n{SERVICE}"));
+    for (kind, code) in [("removed", 0), ("added", 1)] {
+        let out = bin()
+            .arg(&a)
+            .arg(&b)
+            .args(["--color", "never", "--fail-on", kind])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{kind}: {out:?}");
+        assert!(String::from_utf8_lossy(&out.stdout).starts_with("+ Service web\n"));
+    }
+}
+
+#[test]
+fn a_stream_can_come_from_stdin() {
+    let a = temp_file("ss_a.yaml", DEPLOYMENT);
+    let mut child = bin()
+        .arg(&a)
+        .args(["-", "--color", "never"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("---\n{SERVICE}---\n{DEPLOYMENT}").as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("+ Service web\n"));
+}

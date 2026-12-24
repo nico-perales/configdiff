@@ -8,7 +8,10 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
 
 use configdiff::render::{json, pretty};
-use configdiff::{ArrayStrategy, ChangeKind, DiffOptions, Format, diff, parse_auto};
+use configdiff::{
+    ArrayStrategy, Change, ChangeKind, Diff, DiffOptions, Format, SetDiff, Status, Value, diff,
+    diff_streams, parse_stream_auto,
+};
 
 #[derive(Debug, Parser)]
 #[command(name = "configdiff", version, about, long_about = None)]
@@ -51,6 +54,10 @@ struct Cli {
     /// Key field for matching array-of-table elements (repeatable). Implies keyed.
     #[arg(long = "array-key", value_name = "KEY")]
     array_key: Vec<String>,
+
+    /// Treat each input as a set of documents, even with one per side.
+    #[arg(long)]
+    documents: bool,
 
     /// Treat integers and floats with equal value as equal (`1` == `1.0`).
     #[arg(long)]
@@ -179,22 +186,22 @@ fn run(cli: &Cli) -> Result<bool> {
     let old_fmt = resolve_format(cli.old_format.or(cli.format), &cli.old);
     let new_fmt = resolve_format(cli.new_format.or(cli.format), &cli.new);
 
-    let old = parse_auto(&old_src, old_fmt)
+    let old = parse_stream_auto(&old_src, old_fmt)
         .with_context(|| format!("failed to parse {}", label(&cli.old)))?;
-    let new = parse_auto(&new_src, new_fmt)
+    let new = parse_stream_auto(&new_src, new_fmt)
         .with_context(|| format!("failed to parse {}", label(&cli.new)))?;
 
     let opts = build_options(cli)?;
-    let d = diff(&old, &new, &opts);
+    let outcome = if cli.documents || is_set(&old) || is_set(&new) {
+        Outcome::Set(diff_streams(&old, &new, &opts))
+    } else {
+        Outcome::Single(diff(&only_document(old), &only_document(new), &opts))
+    };
 
     if !cli.quiet {
         let rendered = match cli.output {
-            OutputArg::Pretty => pretty::render(&d, use_color(cli.color)),
-            OutputArg::Json => {
-                let mut s = json::render(&d, true);
-                s.push('\n');
-                s
-            }
+            OutputArg::Pretty => outcome.pretty(use_color(cli.color)),
+            OutputArg::Json => outcome.json() + "\n",
         };
         let mut stdout = std::io::stdout().lock();
         if let Err(e) = stdout.write_all(rendered.as_bytes()) {
@@ -204,17 +211,59 @@ fn run(cli: &Cli) -> Result<bool> {
         }
     }
 
-    Ok(should_fail(&d, &cli.fail_on))
+    Ok(outcome.should_fail(&cli.fail_on))
 }
 
-// No gates => any change counts; with gates => only listed kinds count.
-fn should_fail(d: &configdiff::Diff, fail_on: &[FailKind]) -> bool {
-    if fail_on.is_empty() {
-        return !d.is_empty();
+// Null documents (an empty file, a trailing `---`) do not make a set.
+fn is_set(stream: &[Value]) -> bool {
+    stream.iter().filter(|v| **v != Value::Null).count() > 1
+}
+
+fn only_document(stream: Vec<Value>) -> Value {
+    stream
+        .into_iter()
+        .find(|v| *v != Value::Null)
+        .unwrap_or(Value::Null)
+}
+
+enum Outcome {
+    Single(Diff),
+    Set(SetDiff),
+}
+
+impl Outcome {
+    fn pretty(&self, color: bool) -> String {
+        match self {
+            Outcome::Single(d) => pretty::render(d, color),
+            Outcome::Set(set) => pretty::render_set(set, color),
+        }
     }
-    d.changes()
-        .iter()
-        .any(|c| fail_on.iter().any(|k| k.matches(&c.kind)))
+
+    fn json(&self) -> String {
+        match self {
+            Outcome::Single(d) => json::render(d, true),
+            Outcome::Set(set) => json::render_set(set, true),
+        }
+    }
+
+    // No gates => any change counts; with gates => only listed kinds count.
+    fn should_fail(&self, fail_on: &[FailKind]) -> bool {
+        let gated = |changes: &[Change]| {
+            changes
+                .iter()
+                .any(|c| fail_on.iter().any(|k| k.matches(&c.kind)))
+        };
+        match self {
+            Outcome::Single(d) if fail_on.is_empty() => !d.is_empty(),
+            Outcome::Single(d) => gated(d.changes()),
+            Outcome::Set(set) if fail_on.is_empty() => !set.is_empty(),
+            Outcome::Set(set) => set.entries().iter().any(|entry| match &entry.status {
+                Status::Added(d) | Status::Removed(d) | Status::Modified(d) => gated(d.changes()),
+                // `Status` may grow; an unknown one must not pass a gate unnoticed.
+                _ => true,
+            }),
+        }
+    }
 }
 
 fn build_options(cli: &Cli) -> Result<DiffOptions> {

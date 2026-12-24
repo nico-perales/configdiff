@@ -1,0 +1,9 @@
+exit: 1
+--- stdout ---
++ Service api
++ Service web
+
+2 changes in 2 documents
+
+--- stderr ---
+

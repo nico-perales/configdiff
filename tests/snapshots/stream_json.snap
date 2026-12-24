@@ -1,0 +1,83 @@
+exit: 1
+--- stdout ---
+{
+  "summary": {
+    "added": 1,
+    "removed": 1,
+    "changed": 3,
+    "type_changed": 0,
+    "total": 5,
+    "documents": 4,
+    "errors": 0
+  },
+  "changes": [
+    {
+      "document": "Deployment default/web",
+      "path": "spec.replicas",
+      "kind": "changed",
+      "old": 2,
+      "new": 3
+    },
+    {
+      "document": "ConfigMap app-b5d2g8m4kf",
+      "old_document": "ConfigMap app-7h2k9mt8b4",
+      "path": "metadata.name",
+      "kind": "changed",
+      "old": "app-7h2k9mt8b4",
+      "new": "app-b5d2g8m4kf"
+    },
+    {
+      "document": "ConfigMap app-b5d2g8m4kf",
+      "old_document": "ConfigMap app-7h2k9mt8b4",
+      "path": "data.LOG_LEVEL",
+      "kind": "changed",
+      "old": "info",
+      "new": "debug"
+    },
+    {
+      "document": "Service old",
+      "path": "(root)",
+      "kind": "removed",
+      "old": {
+        "kind": "Service",
+        "metadata": {
+          "name": "old"
+        }
+      }
+    },
+    {
+      "document": "Service api",
+      "path": "(root)",
+      "kind": "added",
+      "new": {
+        "kind": "Service",
+        "metadata": {
+          "name": "api"
+        }
+      }
+    }
+  ],
+  "documents": [
+    {
+      "document": "Deployment default/web",
+      "status": "modified"
+    },
+    {
+      "document": "ConfigMap app-b5d2g8m4kf",
+      "old_document": "ConfigMap app-7h2k9mt8b4",
+      "status": "modified"
+    },
+    {
+      "document": "Service old",
+      "status": "removed"
+    },
+    {
+      "document": "Service api",
+      "status": "added"
+    }
+  ],
+  "errors": []
+}
+
+--- stderr ---
+

@@ -1,0 +1,6 @@
+exit: 2
+--- stdout ---
+
+--- stderr ---
+configdiff: failed to parse b.yaml: YAML parse error: did not find expected ',' or ']' at line 4 column 1, while parsing a flow sequence at line 3 column 4
+

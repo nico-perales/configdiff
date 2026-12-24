@@ -31,6 +31,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stream; `diff_streams` and `diff_documents_str` pair and compare them, returning
   a `SetDiff` that `render::pretty::render_set` and `render::json::render_set` print
   grouped by document.
+- Multi-document YAML: when a file holds several documents, each Kubernetes
+  resource is matched by kind, namespace and name (also across Kustomize hash
+  suffixes) and other documents by position. `--documents` forces this mode for
+  single-document files.
 
 ### Fixed
 

@@ -1,0 +1,14 @@
+exit: 1
+--- stdout ---
+~ Deployment default/web
+    ~ spec.replicas: 2 -> 3
+~ ConfigMap app-7h2k9mt8b4 -> ConfigMap app-b5d2g8m4kf
+    ~ metadata.name: "app-7h2k9mt8b4" -> "app-b5d2g8m4kf"
+    ~ data.LOG_LEVEL: "info" -> "debug"
+- Service old
++ Service api
+
+5 changes in 4 documents
+
+--- stderr ---
+
