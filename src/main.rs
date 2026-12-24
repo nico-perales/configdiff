@@ -4,7 +4,7 @@ use std::io::{IsTerminal, Read, Write};
 use std::path::Path as FsPath;
 use std::process::ExitCode;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
 
 use configdiff::render::{json, pretty};
@@ -169,6 +169,10 @@ fn main() -> ExitCode {
 
 // Runs the diff; returns Ok(true) when the documents differ.
 fn run(cli: &Cli) -> Result<bool> {
+    if cli.old == "-" && cli.new == "-" {
+        bail!("only one input can be read from stdin");
+    }
+
     let old_src = read_input(&cli.old)?;
     let new_src = read_input(&cli.new)?;
 

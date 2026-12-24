@@ -40,6 +40,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A UTF-8 byte-order mark at the start of a document is ignored. A JSON file with
   a BOM failed to parse, and in `.env` and INI files the BOM became part of the
   first key.
+- `configdiff - -` is rejected instead of reading standard input twice and
+  reporting a bogus difference.
 
 ### Security
 

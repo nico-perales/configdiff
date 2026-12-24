@@ -206,3 +206,23 @@ fn a_bom_does_not_make_a_difference() {
         assert_eq!(String::from_utf8_lossy(&out.stdout), "no differences\n");
     }
 }
+
+#[test]
+fn both_inputs_from_stdin_is_an_error() {
+    let mut child = bin()
+        .args(["-", "-", "--format", "yaml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The process may exit without reading, so a broken pipe here is fine.
+    let _ = child.stdin.take().unwrap().write_all(b"a: 1\n");
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "configdiff: only one input can be read from stdin\n"
+    );
+    assert!(out.stdout.is_empty());
+    assert_eq!(out.status.code(), Some(2));
+}
