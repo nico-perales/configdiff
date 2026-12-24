@@ -1,0 +1,9 @@
+exit: 1
+--- stdout ---
++ object: {1 keys}
++ array: [1 items]
+
+2 changes: +2
+
+--- stderr ---
+

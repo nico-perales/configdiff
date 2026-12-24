@@ -1,0 +1,8 @@
+exit: 1
+--- stdout ---
+~ users[1].role: "viewer" -> "editor"
+
+1 change: ~1
+
+--- stderr ---
+

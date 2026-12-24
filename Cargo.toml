@@ -12,7 +12,7 @@ homepage = "https://github.com/nico-perales/configdiff"
 documentation = "https://docs.rs/configdiff"
 keywords = ["diff", "config", "toml", "yaml", "json"]
 categories = ["command-line-utilities", "config", "development-tools"]
-exclude = ["/.github", "/tests/snapshots", "/.gitignore"]
+exclude = ["/.github", "/tests/snapshots", "/tests/snapshots.rs", "/.gitignore"]
 
 [features]
 default = ["cli"]

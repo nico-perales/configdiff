@@ -1,0 +1,8 @@
+exit: 1
+--- stdout ---
+~ far: 1.5 -> 1.6
+
+1 change: ~1
+
+--- stderr ---
+

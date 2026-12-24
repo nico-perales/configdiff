@@ -1,0 +1,9 @@
+exit: 1
+--- stdout ---
+~ steps[1].run: "make test" -> "make check"
++ steps[2]: {2 keys}
+
+2 changes: +1  ~1
+
+--- stderr ---
+

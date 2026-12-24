@@ -1,0 +1,9 @@
+exit: 1
+--- stdout ---
+~ db.deep.size: 1 -> 2
+~ v: 1 -> 2
+
+2 changes: ~2
+
+--- stderr ---
+

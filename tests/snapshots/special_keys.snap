@@ -1,0 +1,10 @@
+exit: 1
+--- stdout ---
+~ ["with space"]: 1 -> 2
+~ ["with.dot"]["in.ner"]: 1 -> 2
+~ ["año"]: "niño" -> "niña"
+
+3 changes: ~3
+
+--- stderr ---
+

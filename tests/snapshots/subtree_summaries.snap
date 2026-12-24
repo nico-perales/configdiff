@@ -1,0 +1,10 @@
+exit: 1
+--- stdout ---
+- old: {2 keys}
++ new: {3 keys}
++ list: [2 items]
+
+3 changes: +2  -1
+
+--- stderr ---
+

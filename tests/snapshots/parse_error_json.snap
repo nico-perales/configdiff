@@ -1,0 +1,6 @@
+exit: 2
+--- stdout ---
+
+--- stderr ---
+configdiff: failed to parse broken.json: JSON parse error: trailing comma at line 1 column 9: trailing comma at line 1 column 9
+

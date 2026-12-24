@@ -1,0 +1,12 @@
+exit: 1
+--- stdout ---
++ server.host: "localhost"
++ server.tls.cert: "a.pem"
++ server.tls.key: "b.pem"
++ server.ports[0]: 80
++ server.ports[1]: 443
+
+5 changes: +5
+
+--- stderr ---
+

@@ -1,0 +1,10 @@
+exit: 1
+--- stdout ---
+~ app: "demo" -> "demo2"
+~ server.port: "80" -> "443"
++ log: {2 keys}
+
+3 changes: +1  ~2
+
+--- stderr ---
+

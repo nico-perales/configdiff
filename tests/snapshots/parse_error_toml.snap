@@ -1,0 +1,16 @@
+exit: 2
+--- stdout ---
+
+--- stderr ---
+configdiff: failed to parse broken.toml: TOML parse error: TOML parse error at line 1, column 8
+  |
+1 | a = [1,
+  |        ^
+unclosed array, expected `]`
+: TOML parse error at line 1, column 8
+  |
+1 | a = [1,
+  |        ^
+unclosed array, expected `]`
+
+

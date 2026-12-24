@@ -1,0 +1,10 @@
+exit: 1
+--- stdout ---
++ hosts[1]: "inserted"
+- hosts[2]: "gamma"
++ hosts[3]: "GAMMA"
+
+3 changes: +2  -1
+
+--- stderr ---
+

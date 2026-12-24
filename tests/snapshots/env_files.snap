@@ -1,0 +1,9 @@
+exit: 1
+--- stdout ---
+~ NAME: "my app" -> "my new app"
++ DEBUG: "1"
+
+2 changes: +1  ~1
+
+--- stderr ---
+

@@ -1,0 +1,11 @@
+exit: 1
+--- stdout ---
+~ port: 8080 -> 9090
+- debug: true
++ tags[2]: "tls"
++ replicas: 3
+
+4 changes: +2  -1  ~1
+
+--- stderr ---
+

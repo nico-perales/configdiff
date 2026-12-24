@@ -1,0 +1,37 @@
+exit: 1
+--- stdout ---
+{
+  "summary": {
+    "added": 2,
+    "removed": 1,
+    "changed": 1,
+    "type_changed": 0,
+    "total": 4
+  },
+  "changes": [
+    {
+      "path": "port",
+      "kind": "changed",
+      "old": 8080,
+      "new": 9090
+    },
+    {
+      "path": "debug",
+      "kind": "removed",
+      "old": true
+    },
+    {
+      "path": "tags[2]",
+      "kind": "added",
+      "new": "tls"
+    },
+    {
+      "path": "replicas",
+      "kind": "added",
+      "new": 3
+    }
+  ]
+}
+
+--- stderr ---
+

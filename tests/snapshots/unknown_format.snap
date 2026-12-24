@@ -1,0 +1,6 @@
+exit: 2
+--- stdout ---
+
+--- stderr ---
+configdiff: failed to parse a.txt: could not determine format for <input>: pass one explicitly
+

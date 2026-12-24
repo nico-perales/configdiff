@@ -1,0 +1,43 @@
+exit: 1
+--- stdout ---
+{
+  "summary": {
+    "added": 0,
+    "removed": 0,
+    "changed": 0,
+    "type_changed": 3,
+    "total": 3
+  },
+  "changes": [
+    {
+      "path": "limits.cpu",
+      "kind": "type_changed",
+      "old_type": "integer",
+      "new_type": "float",
+      "old": 2,
+      "new": 2.0
+    },
+    {
+      "path": "limits.memory",
+      "kind": "type_changed",
+      "old_type": "integer",
+      "new_type": "array",
+      "old": 512,
+      "new": [
+        256,
+        512
+      ]
+    },
+    {
+      "path": "port",
+      "kind": "type_changed",
+      "old_type": "integer",
+      "new_type": "string",
+      "old": 8080,
+      "new": "8080"
+    }
+  ]
+}
+
+--- stderr ---
+

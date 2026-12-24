@@ -1,0 +1,10 @@
+exit: 1
+--- stdout ---
+! limits.cpu: integer 2 -> float 2
+! limits.memory: integer 512 -> array [2 items]
+! port: integer 8080 -> string "8080"
+
+3 changes: !3
+
+--- stderr ---
+
