@@ -17,7 +17,7 @@ pub use error::Error;
 pub use options::{ArrayStrategy, DiffOptions};
 pub use parse::{Format, parse, parse_auto, parse_stream, parse_stream_auto};
 pub use path::{Path, Segment};
-pub use set::{Entry, SetDiff, Status};
+pub use set::{Entry, OpaqueChange, OpaqueKind, SetDiff, Status};
 pub use value::{Map, Value};
 
 // Parse two documents (inferring format when not given) and diff them.

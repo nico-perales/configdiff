@@ -28,6 +28,7 @@ pub fn diff_streams(old: &[Value], new: &[Value], opts: &DiffOptions) -> SetDiff
             if !changes.is_empty() {
                 let (label, old_label) = (new[j].label(), doc.label());
                 entries.push(Entry {
+                    file: None,
                     old_document: (old_label != label).then_some(old_label),
                     document: Some(label),
                     status: Status::Modified(changes),
@@ -66,6 +67,7 @@ pub fn diff_documents_str(
 
 fn lone_entry(doc: &Doc, status: Status) -> Entry {
     Entry {
+        file: None,
         document: Some(doc.label()),
         old_document: None,
         status,

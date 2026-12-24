@@ -9,8 +9,8 @@ use clap::{Parser, ValueEnum};
 
 use configdiff::render::{json, pretty};
 use configdiff::{
-    ArrayStrategy, Change, ChangeKind, Diff, DiffOptions, Format, SetDiff, Status, Value, diff,
-    diff_streams, parse_stream_auto,
+    ArrayStrategy, Change, ChangeKind, Diff, DiffOptions, Format, OpaqueChange, SetDiff, Status,
+    Value, diff, diff_streams, parse_stream_auto,
 };
 
 #[derive(Debug, Parser)]
@@ -259,6 +259,12 @@ impl Outcome {
             Outcome::Set(set) if fail_on.is_empty() => !set.is_empty(),
             Outcome::Set(set) => set.entries().iter().any(|entry| match &entry.status {
                 Status::Added(d) | Status::Removed(d) | Status::Modified(d) => gated(d.changes()),
+                Status::Opaque { change, .. } => match change {
+                    OpaqueChange::Added => fail_on.contains(&FailKind::Added),
+                    OpaqueChange::Removed => fail_on.contains(&FailKind::Removed),
+                    OpaqueChange::Differs => fail_on.contains(&FailKind::Changed),
+                    _ => true,
+                },
                 // `Status` may grow; an unknown one must not pass a gate unnoticed.
                 _ => true,
             }),

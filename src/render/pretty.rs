@@ -1,11 +1,12 @@
 //! Human-readable, optionally colored rendering of a diff.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use anstyle::{AnsiColor, Color, Style};
 
 use crate::diff::{Change, ChangeKind, Diff, Summary};
-use crate::set::{Entry, SetDiff, Status};
+use crate::set::{Entry, OpaqueChange, OpaqueKind, SetDiff, Status};
 
 const ADDED: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green)));
 const REMOVED: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Red)));
@@ -35,7 +36,7 @@ pub fn render(diff: &Diff, color: bool) -> String {
     out
 }
 
-// One header per document, with its changes indented below.
+// One header per document or file, with its changes indented below.
 #[must_use]
 pub fn render_set(set: &SetDiff, color: bool) -> String {
     if set.is_empty() {
@@ -47,7 +48,7 @@ pub fn render_set(set: &SetDiff, color: bool) -> String {
         render_header(&mut out, entry, color);
         out.push('\n');
         let whole = matches!(entry.status, Status::Added(_) | Status::Removed(_));
-        for change in entry.status.diff().changes() {
+        for change in entry.status.changes() {
             // The header alone already says that a whole document came or went.
             if whole && change.path.is_root() {
                 continue;
@@ -59,23 +60,74 @@ pub fn render_set(set: &SetDiff, color: bool) -> String {
     }
 
     let changes = total(&set.summary());
-    let documents = set.entries().len();
+    let files: HashSet<&str> = set
+        .entries()
+        .iter()
+        .filter_map(|entry| entry.file.as_deref())
+        .collect();
+    let (count, unit) = if files.is_empty() {
+        (set.entries().len(), "document")
+    } else {
+        (files.len(), "file")
+    };
     let _ = writeln!(
         out,
-        "\n{changes} change{} in {documents} document{}",
+        "\n{changes} change{} in {count} {unit}{}",
         plural(changes),
-        plural(documents)
+        plural(count)
     );
+    let broken = set
+        .entries()
+        .iter()
+        .filter(|entry| matches!(entry.status, Status::Invalid { .. }))
+        .count();
+    if broken > 0 {
+        let _ = writeln!(out, "{broken} file{} could not be compared", plural(broken));
+    }
     out
+}
+
+// One line per side that could not be read or parsed, meant for stderr.
+#[must_use]
+pub fn render_errors(set: &SetDiff) -> Vec<String> {
+    let mut lines = Vec::new();
+    for entry in set.entries() {
+        let file = printable(entry.file.as_deref().unwrap_or_default());
+        for (side, message) in entry.errors() {
+            // A parser may quote the input, over several lines.
+            let message: Vec<String> = message.split('\n').map(printable).collect();
+            lines.push(format!("{file} ({side}): {}", message.join("\n")));
+        }
+    }
+    lines
 }
 
 fn render_header(out: &mut String, entry: &Entry, color: bool) {
     let (style, sign) = match entry.status {
-        Status::Added(_) => (ADDED, "+ "),
-        Status::Removed(_) => (REMOVED, "- "),
-        Status::Modified(_) => (CHANGED, "~ "),
+        Status::Added(_)
+        | Status::Opaque {
+            change: OpaqueChange::Added,
+            ..
+        } => (ADDED, "+ "),
+        Status::Removed(_)
+        | Status::Opaque {
+            change: OpaqueChange::Removed,
+            ..
+        } => (REMOVED, "- "),
+        Status::Modified(_)
+        | Status::Opaque {
+            change: OpaqueChange::Differs,
+            ..
+        } => (CHANGED, "~ "),
+        Status::Invalid { .. } => (REMOVED, "x "),
     };
     paint(out, style, sign, color);
+    if let Some(file) = &entry.file {
+        paint(out, BOLD, &printable(file), color);
+        if entry.document.is_some() {
+            out.push_str(" :: ");
+        }
+    }
     if let Some(old) = &entry.old_document {
         paint(out, BOLD, &printable(old), color);
         out.push(' ');
@@ -85,17 +137,41 @@ fn render_header(out: &mut String, entry: &Entry, color: bool) {
     if let Some(document) = &entry.document {
         paint(out, BOLD, &printable(document), color);
     }
+    let note = match entry.status {
+        Status::Opaque { change, kind } => opaque_note(change, kind),
+        Status::Invalid { .. } => "(could not be read or parsed; see stderr)",
+        _ => return,
+    };
+    out.push(' ');
+    paint(out, DIM, note, color);
+}
+
+fn opaque_note(change: OpaqueChange, kind: OpaqueKind) -> &'static str {
+    match (kind, change) {
+        (OpaqueKind::Bytes, OpaqueChange::Differs) => "(not a config format; contents differ)",
+        (OpaqueKind::Bytes, _) => "(not a config format)",
+        (OpaqueKind::Template, OpaqueChange::Differs) => {
+            "(template, compared as text; contents differ)"
+        }
+        (OpaqueKind::Template, _) => "(template, compared as text)",
+        (OpaqueKind::Symlink, OpaqueChange::Differs) => {
+            "(symlink outside the compared directory; target differs)"
+        }
+        (OpaqueKind::Symlink, _) => "(symlink outside the compared directory)",
+        (OpaqueKind::Special, _) => "(special file)",
+    }
 }
 
 // Labels come from the input, so nothing in them may reach the terminal raw.
+// Quotes and backslashes are harmless. Each stretch between them is escaped as a
+// string, not char by char, which would also escape a combining accent.
 fn printable(label: &str) -> String {
+    let harmless = ['\'', '"', '\\'];
     let mut out = String::with_capacity(label.len());
-    for c in label.chars() {
-        if matches!(c, '\'' | '"' | '\\') {
-            out.push(c);
-        } else {
-            out.extend(c.escape_debug());
-        }
+    for part in label.split_inclusive(harmless) {
+        let text = part.trim_end_matches(harmless);
+        out.extend(text.escape_debug());
+        out.push_str(&part[text.len()..]);
     }
     out
 }
