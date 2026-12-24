@@ -61,8 +61,9 @@ cargo install configdiff
 configdiff <OLD> <NEW> [OPTIONS]
 ```
 
-`OLD` and `NEW` are files; use `-` for standard input (for one of them only). The format is inferred from
-each file's extension and can be overridden.
+`OLD` and `NEW` are two files or [two directories](#directories). One of the files
+can be `-` for standard input. The format is inferred from each file's extension
+and can be overridden.
 
 ### Common examples
 
@@ -90,6 +91,12 @@ configdiff baseline.toml deployed.toml --fail-on removed --fail-on type-changed
 
 # Expand added/removed subtrees to see every leaf, not just "{3 keys}"
 configdiff a.json b.json --expand
+
+# Kubernetes manifests: what would this change in the cluster?
+kustomize build . | configdiff deployed.yaml - --format yaml
+
+# Two whole directories
+configdiff config.old/ config.new/ --exclude '**/node_modules'
 ```
 
 ### Supported formats
@@ -106,6 +113,73 @@ Because INI and dotenv have no types, their values are always strings — compar
 `.env`'s `PORT=8080` against JSON's `"port": 8080` reports a type change, which is
 usually what you want.
 
+### Multiple documents & Kubernetes
+
+When a YAML file holds several documents, each one is compared with its
+counterpart, wherever it is in the file:
+
+```text
+$ configdiff deployed.yaml rendered.yaml
+~ Deployment default/web
+    ~ spec.replicas: 2 -> 3
+~ ConfigMap app-7h2k9mt8b4 -> ConfigMap app-b5d2g8m4kf
+    ~ metadata.name: "app-7h2k9mt8b4" -> "app-b5d2g8m4kf"
+    ~ data.LOG_LEVEL: "info" -> "debug"
+- Service old
++ Service api
+
+5 changes in 4 documents
+```
+
+- **Kubernetes resources** are matched by `kind`, `metadata.namespace` and
+  `metadata.name`. `apiVersion` is left out, so an API upgrade shows as a change
+  and not as a new resource.
+- **A namespace written on one side only** still matches, as long as there is a
+  single candidate.
+- **Kustomize hash suffixes** on ConfigMaps and Secrets are seen through, with the
+  same condition.
+- **Any other document** is matched by its order among the documents that are not
+  resources either.
+- **`kind: List`** is replaced by its items.
+
+With one document on each side the output is the plain one shown at the top. Use
+`--documents` to match them as documents anyway: a `Deployment` against a
+`Service` is then a removal and an addition, not a field-by-field comparison.
+
+The output of `kustomize build` does not start with `---`, so its format cannot be
+guessed from standard input: pass `--format yaml`.
+
+### Directories
+
+Files are matched by relative path. Each pair is compared like two files, streams
+included:
+
+```text
+$ configdiff old new
+~ Cargo.toml
+    ~ package.version: "1.0.0" -> "1.1.0"
+~ chart/deploy.yaml (template, compared as text; contents differ)
++ env/prod.json
+~ k8s/app.yaml :: Deployment web
+    ~ spec.replicas: 2 -> 3
+- k8s/app.yaml :: Service old
+~ run.sh (not a config format; contents differ)
+
+6 changes in 5 files
+```
+
+- **Files in other formats** are compared byte by byte.
+- **Helm templates** rarely parse. A file that does not, and contains `{{`, is
+  compared as text. Render the chart first for a real diff.
+- **A broken file does not stop the rest.** It is listed with `x`, the reason goes
+  to standard error, and the exit code is `2`, even with `--exit-zero`.
+- **`--exclude <GLOB>`** skips files and directories by relative path, with the same
+  rules as [`--ignore`](#ignore-patterns). `.gitignore` is not read.
+- **`.git` and names starting with `..`** are always skipped.
+- **Links are followed only while they stay inside the directory.** Any other link,
+  Windows junctions included, is compared by its target and never opened.
+- **`--format`** does not apply: each file's format comes from its name.
+
 ### Options
 
 | Option | Description |
@@ -115,6 +189,8 @@ usually what you want.
 | `-o, --output <FMT>` | `pretty` (default) or `json`. |
 | `--color <WHEN>` | `auto` (default), `always`, or `never`. Honors `NO_COLOR`. |
 | `--ignore <GLOB>` | Ignore matching paths (repeatable). See below. |
+| `--exclude <GLOB>` | Exclude files and directories by relative path (repeatable). Directories only. |
+| `--documents` | Treat each input as a set of documents, even with one per side. |
 | `--array <STRATEGY>` | `auto` (default), `lcs`, `positional`, or `keyed`. |
 | `--array-key <KEY>` | Key field for matching array elements (repeatable). Implies `--array keyed`. |
 | `--loose-numbers` | Treat `1` and `1.0` as equal. |
@@ -122,7 +198,7 @@ usually what you want.
 | `--expand` | Report each leaf of an added/removed subtree instead of summarizing it. |
 | `--fail-on <KIND>` | Only exit non-zero on these change kinds (repeatable): `added`, `removed`, `changed`, `type-changed`. |
 | `-q, --quiet` | No output; communicate only via the exit code. |
-| `--exit-zero` | Always exit `0`, even when the documents differ. |
+| `--exit-zero` | Exit `0` even when there are differences. Errors still exit `2`. |
 
 ### Exit codes
 
@@ -130,12 +206,14 @@ Like `diff(1)`:
 
 | Code | Meaning |
 | --- | --- |
-| `0` | The documents are semantically equal. |
+| `0` | The inputs are semantically equal. |
 | `1` | They differ. |
-| `2` | An error occurred (bad input, unknown format, ...). |
+| `2` | An error occurred (bad input, unknown format, ...), or some file in a directory could not be compared. |
 
 `--fail-on` narrows what counts as "differ" for the exit code (e.g. fail only on
-removals), while still printing every change. `--exit-zero` forces `0` regardless.
+removals), while still printing every change. A file that is not compared by value
+counts as `added`, `removed` or `changed`. `--exit-zero` turns `1` into `0`; nothing
+hides a `2`.
 
 ### Ignore patterns
 
@@ -180,7 +258,7 @@ the CLI dependencies:
 
 ```toml
 [dependencies]
-configdiff = { version = "0.1", default-features = false }
+configdiff = { git = "https://github.com/nico-perales/configdiff", default-features = false }
 ```
 
 ```rust
@@ -196,8 +274,10 @@ for change in d.changes() {
 # Ok::<(), configdiff::Error>(())
 ```
 
-See the [API docs](https://docs.rs/configdiff) for `DiffOptions`, the `Value`
-model, and the `render` module.
+`diff_streams` compares the documents of two streams (read with `parse_stream`) and
+`diff_dirs` two directories. Both return a `SetDiff`, for `render::pretty::render_set`
+or `render::json::render_set`. After `diff_dirs`, check `SetDiff::has_errors`: some
+file may not have been compared.
 
 ## How it works
 
@@ -226,8 +306,28 @@ keep these bounds in mind:
 - **Parser depth for untrusted YAML/TOML** is governed by the underlying parser,
   not by `configdiff`. When processing untrusted input in a service, run it under
   an external resource limit (memory/CPU) as defense in depth.
-- **Values are printed in full**, including secrets from `.env`/config files. Do
-  not pipe the diff of secret-bearing files into logs you don't control.
+- **Values are printed in full**, including secrets from `.env`/config files. A
+  directory or a rendered chart often holds a Kubernetes `Secret`, whose base64 is
+  not encryption. Do not pipe such a diff into logs you don't control.
+- **Links never lead out of a compared directory**, so a hostile one cannot make
+  `configdiff` open a network path or a device. The operating system may still use
+  the network to read what you point it at: a network drive, or a OneDrive file that
+  is only in the cloud.
+- **At most 10,000 directories are followed through links** on each side. Past that
+  the comparison stops with an error; exclude the directory that causes it.
+
+Known limits when comparing documents and directories:
+
+- Two resources with the same kind, namespace and name, even from different API
+  groups, are matched in order. Moving or removing one of them reports more changes
+  than there are.
+- A resource that moves to another file is a removal plus an addition.
+- The `metadata` of a `kind: List` itself is not compared once it is replaced by its
+  items.
+- A suffix that is not Kustomize's, or one on another `kind`, is part of the name.
+- File names are case-sensitive, also on Windows and macOS. There, a link that spells
+  the compared directory with different capitals counts as leaving it.
+- Empty directories are not reported.
 
 ## License
 

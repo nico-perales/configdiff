@@ -32,9 +32,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a `SetDiff` that `render::pretty::render_set` and `render::json::render_set` print
   grouped by document.
 - Multi-document YAML: when a file holds several documents, each Kubernetes
-  resource is matched by kind, namespace and name (also across Kustomize hash
-  suffixes) and other documents by position. `--documents` forces this mode for
-  single-document files.
+  resource is matched by kind, namespace and name, also across Kustomize hash
+  suffixes and when only one side writes the namespace. Documents that are not
+  resources are matched by their order among themselves, and a `kind: List` is
+  replaced by its items. `--documents` forces this mode for single-document files.
+- Directories: `configdiff old/ new/` matches files by relative path and compares
+  each pair. Files in other formats are compared by content, Helm templates as text,
+  and a broken file is reported (exit code `2`) without stopping the rest.
+  `--exclude` skips paths by glob.
+- Library: `diff_dirs` and `DirOptions` compare two directories. `Entry` has a
+  `file`, `Status` gains `Opaque` and `Invalid`, `SetDiff::has_errors` tells whether
+  the result is incomplete, and `render::pretty::render_errors` lists why.
 
 ### Fixed
 
@@ -48,6 +56,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A UTF-8 byte-order mark at the start of a document is ignored. A JSON file with
   a BOM, or a YAML file with one before `---`, failed to parse, and in `.env` and
   INI files the BOM became part of the first key.
+- A YAML file with one document followed by a stray `---` no longer fails to parse.
 - `configdiff - -` is rejected instead of reading standard input twice and
   reporting a bogus difference.
 - Summaries use the singular for a single element: `{1 key}`, `[1 item]`. Library:
@@ -61,6 +70,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   overflow the stack; overly deep nodes report a single truncation marker.
 - Capped the LCS array-diff matrix, falling back to positional comparison for very
   large arrays so two huge lists cannot exhaust memory.
+- Inside a compared directory, links are followed only while they stay in it, and
+  names and error messages are escaped, so neither can reach the network or
+  manipulate the terminal.
 - Added a `cargo audit` job to CI to catch dependency advisories.
 
 [Unreleased]: https://github.com/nico-perales/configdiff/commits/main
