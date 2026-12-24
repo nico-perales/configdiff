@@ -155,9 +155,14 @@ fn prepare(stream: &[Value]) -> Vec<Doc<'_>> {
     docs
 }
 
+// The items of a Kubernetes `List`. One with any other field stays whole, because
+// expanding it would silently drop that field.
 fn list_items(value: &Value) -> Option<&[Value]> {
+    const FIELDS: [&str; 4] = ["apiVersion", "kind", "metadata", "items"];
     let object = value.as_object()?;
-    if non_empty_str(object.get("kind"))? != "List" {
+    let is_list = non_empty_str(object.get("kind"))? == "List"
+        && object.keys().all(|key| FIELDS.contains(&key.as_str()));
+    if !is_list {
         return None;
     }
     object.get("items")?.as_array()

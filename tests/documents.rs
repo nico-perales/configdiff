@@ -732,3 +732,21 @@ fn documents_can_be_compared_from_text() {
         Err(Error::UnknownFormat(_))
     ));
 }
+
+#[test]
+fn a_list_with_other_fields_is_not_expanded() {
+    // Expanding it would drop `extra`, and the change would go unnoticed.
+    let list = |extra: u8| {
+        format!("kind: List\nextra: {extra}\nitems:\n- kind: A\n  metadata: {{name: x}}\n")
+    };
+    let set = diff_streams(
+        &stream(&list(1)),
+        &stream(&list(2)),
+        &DiffOptions::default(),
+    );
+    let out = render::pretty::render_set(&set, false);
+    assert_eq!(
+        out,
+        "~ document 1\n    ~ extra: 1 -> 2\n\n1 change in 1 document\n"
+    );
+}
