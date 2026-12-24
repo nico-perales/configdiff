@@ -413,3 +413,42 @@ fn large_arrays_fall_back_from_lcs() {
     assert_eq!(d.len(), 1);
     assert!(matches!(d.changes()[0].kind, ChangeKind::Changed { .. }));
 }
+
+#[test]
+fn parse_errors_carry_their_detail_once() {
+    let e = parse(r#"{"a": 1,}"#, Format::Json).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "JSON parse error: trailing comma at line 1 column 9"
+    );
+    assert!(std::error::Error::source(&e).is_none());
+
+    let y = parse("a: [1\n", Format::Yaml).unwrap_err();
+    assert!(y.to_string().starts_with("YAML parse error: "));
+    assert!(std::error::Error::source(&y).is_none());
+}
+
+#[test]
+fn toml_errors_have_a_single_prefix() {
+    let s = parse("a = [1,\n", Format::Toml).unwrap_err().to_string();
+    assert!(s.starts_with("TOML parse error at line 1, column 8"), "{s}");
+    assert_eq!(s.matches("TOML parse error").count(), 1, "{s}");
+    assert!(!s.ends_with('\n'), "{s:?}");
+}
+
+#[test]
+fn toml_errors_without_position_get_the_prefix() {
+    use serde::de::Error as _;
+    let e = configdiff::Error::from(toml::de::Error::custom("boom"));
+    assert_eq!(e.to_string(), "TOML parse error: boom");
+}
+
+#[test]
+fn glob_errors_show_the_glob_message_once() {
+    let e = DiffOptions::default().ignore(["["]).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "error parsing glob '[': unclosed character class; missing ']'"
+    );
+    assert!(std::error::Error::source(&e).is_none());
+}

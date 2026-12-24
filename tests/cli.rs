@@ -175,3 +175,17 @@ fn ini_and_env_formats_are_supported() {
         .unwrap();
     assert_eq!(status.code(), Some(1));
 }
+
+#[test]
+fn parse_error_is_reported_once() {
+    let a = temp_file("po_broken.json", r#"{"a": 1,}"#);
+    let b = temp_file("po_ok.json", "{}");
+    let out = bin().arg(&a).arg(&b).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stderr.matches("trailing comma at line 1 column 9").count(),
+        1,
+        "{stderr}"
+    );
+}

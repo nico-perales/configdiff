@@ -2,5 +2,5 @@ exit: 2
 --- stdout ---
 
 --- stderr ---
-configdiff: invalid --ignore pattern: invalid ignore pattern: error parsing glob '[': unclosed character class; missing ']': error parsing glob '[': unclosed character class; missing ']'
+configdiff: invalid --ignore pattern: error parsing glob '[': unclosed character class; missing ']'
 

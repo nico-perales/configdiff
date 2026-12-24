@@ -1,5 +1,7 @@
 //! The crate's error type.
 
+// The message already carries the full detail, so no variant exposes `source()`;
+// otherwise callers that print the whole chain would show it twice.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -7,20 +9,67 @@ pub enum Error {
     UnknownFormat(String),
 
     #[error("JSON parse error: {0}")]
-    Json(#[from] serde_json::Error),
+    Json(serde_json::Error),
 
-    #[error("TOML parse error: {0}")]
-    Toml(#[from] toml::de::Error),
+    #[error("{}", toml_message(.0))]
+    Toml(toml::de::Error),
 
     #[error("YAML parse error: {0}")]
-    Yaml(#[from] serde_norway::Error),
+    Yaml(serde_norway::Error),
 
     #[error("INI parse error: {0}")]
-    Ini(#[from] ini::ParseError),
+    Ini(ini::ParseError),
 
-    #[error("invalid ignore pattern: {0}")]
-    Glob(#[from] globset::Error),
+    #[error("{0}")]
+    Glob(globset::Error),
 
     #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
+}
+
+// `toml` writes its own prefix, but only when the error has a position.
+fn toml_message(e: &toml::de::Error) -> String {
+    let message = e.to_string();
+    let message = message.trim_end();
+    if message.starts_with("TOML parse error") {
+        message.to_owned()
+    } else {
+        format!("TOML parse error: {message}")
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(e: serde_json::Error) -> Self {
+        Error::Json(e)
+    }
+}
+
+impl From<toml::de::Error> for Error {
+    fn from(e: toml::de::Error) -> Self {
+        Error::Toml(e)
+    }
+}
+
+impl From<serde_norway::Error> for Error {
+    fn from(e: serde_norway::Error) -> Self {
+        Error::Yaml(e)
+    }
+}
+
+impl From<ini::ParseError> for Error {
+    fn from(e: ini::ParseError) -> Self {
+        Error::Ini(e)
+    }
+}
+
+impl From<globset::Error> for Error {
+    fn from(e: globset::Error) -> Self {
+        Error::Glob(e)
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error::Io(e)
+    }
 }

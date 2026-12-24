@@ -33,6 +33,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `.nan` float now compares equal to itself, so diffing a document containing
   `NaN` against itself no longer reports a phantom change (`NaN` versus a real
   number is still a difference).
+- Error messages no longer repeat their detail; TOML errors no longer carry a
+  doubled prefix, and an invalid `--ignore` glob is reported once. Library: the
+  parse, glob and I/O variants of `Error` no longer expose `source()` (the detail
+  is in the message), and `Error::Glob` now displays the glob parser's own message.
 
 ### Security
 
