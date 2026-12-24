@@ -452,3 +452,47 @@ fn glob_errors_show_the_glob_message_once() {
     );
     assert!(std::error::Error::source(&e).is_none());
 }
+
+#[test]
+fn a_leading_bom_is_ignored_in_every_format() {
+    for (format, text) in [
+        (Format::Json, r#"{"a":1}"#),
+        (Format::Toml, "a = 1"),
+        (Format::Yaml, "a: 1"),
+        (Format::Yaml, "---\na: 1"),
+        (Format::Ini, "[s]\na=1"),
+        (Format::Dotenv, "A=1"),
+    ] {
+        let with_bom = parse(&format!("\u{feff}{text}"), format);
+        assert_eq!(
+            with_bom.unwrap_or_else(|e| panic!("{format} {text:?}: {e}")),
+            parse(text, format).unwrap(),
+            "{format} {text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bom_does_not_corrupt_the_first_dotenv_key() {
+    let v = parse("\u{feff}PORT=1", Format::Dotenv).unwrap();
+    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["PORT"]);
+}
+
+#[test]
+fn guessing_skips_a_leading_bom() {
+    assert_eq!(Format::guess_from_content("\u{feff}{}"), Some(Format::Json));
+    assert_eq!(
+        Format::guess_from_content("\u{feff}---\na: 1\n"),
+        Some(Format::Yaml)
+    );
+}
+
+#[test]
+fn a_bom_inside_the_text_is_kept() {
+    let v = parse("{\"a\":\"x\u{feff}y\"}", Format::Json).unwrap();
+    assert_eq!(
+        v.as_object().unwrap()["a"],
+        Value::String("x\u{feff}y".to_owned())
+    );
+}

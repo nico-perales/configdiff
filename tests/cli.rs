@@ -189,3 +189,20 @@ fn parse_error_is_reported_once() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_bom_does_not_make_a_difference() {
+    for (ext, text) in [("json", r#"{"a":1}"#), ("env", "PORT=1\n")] {
+        let bom = temp_file(&format!("bom.{ext}"), &format!("\u{feff}{text}"));
+        let plain = temp_file(&format!("plain.{ext}"), text);
+        let out = bin()
+            .arg(&bom)
+            .arg(&plain)
+            .arg("--color")
+            .arg("never")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{ext}: {out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "no differences\n");
+    }
+}

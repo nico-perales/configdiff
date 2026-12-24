@@ -42,7 +42,7 @@ impl Format {
 
     #[must_use]
     pub fn guess_from_content(content: &str) -> Option<Format> {
-        let trimmed = content.trim_start();
+        let trimmed = strip_bom(content).trim_start();
         let first = trimmed.chars().find(|c| !c.is_whitespace())?;
         match first {
             '{' | '[' => Some(Format::Json),
@@ -77,7 +77,13 @@ impl std::fmt::Display for Format {
     }
 }
 
+// Editors on Windows may prepend a UTF-8 byte-order mark; it is not content.
+fn strip_bom(content: &str) -> &str {
+    content.strip_prefix('\u{feff}').unwrap_or(content)
+}
+
 pub fn parse(content: &str, format: Format) -> Result<Value, Error> {
+    let content = strip_bom(content);
     match format {
         Format::Json => Ok(serde_json::from_str(content)?),
         Format::Toml => {

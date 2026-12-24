@@ -37,6 +37,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   doubled prefix, and an invalid `--ignore` glob is reported once. Library: the
   parse, glob and I/O variants of `Error` no longer expose `source()` (the detail
   is in the message), and `Error::Glob` now displays the glob parser's own message.
+- A UTF-8 byte-order mark at the start of a document is ignored. A JSON file with
+  a BOM failed to parse, and in `.env` and INI files the BOM became part of the
+  first key.
 
 ### Security
 
