@@ -15,11 +15,8 @@ pub enum ArrayStrategy {
     Keyed,
 }
 
-// None when there are no patterns. `normalize` may trim each one first.
-pub(crate) fn compile_globs<I, S>(
-    patterns: I,
-    normalize: fn(&str) -> &str,
-) -> Result<Option<GlobSet>, Error>
+// None when there are no patterns.
+pub(crate) fn compile_globs<I, S>(patterns: I) -> Result<Option<GlobSet>, Error>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
@@ -27,7 +24,7 @@ where
     let mut builder = GlobSetBuilder::new();
     let mut any = false;
     for pattern in patterns {
-        builder.add(Glob::new(normalize(pattern.as_ref()))?);
+        builder.add(Glob::new(pattern.as_ref())?);
         any = true;
     }
     Ok(if any { Some(builder.build()?) } else { None })
@@ -80,7 +77,7 @@ impl DiffOptions {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        self.ignore = compile_globs(patterns, |pattern| pattern)?;
+        self.ignore = compile_globs(patterns)?;
         Ok(self)
     }
 

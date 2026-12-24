@@ -276,6 +276,38 @@ fn a_trailing_slash_in_exclude_is_accepted() {
             .unwrap();
         assert_eq!(outline(&set), ["+ keep.json"], "{pattern}");
     }
+}
+
+#[test]
+fn a_trailing_slash_in_exclude_never_hides_a_file() {
+    let tree = Tree::new();
+    tree.write("new/build.json", "{}")
+        .write("new/build/a.json", "{}")
+        .write("new/sub/b.json", "{}");
+    link_dir(&tree, "new/build_link", "new/sub");
+    for (pattern, left) in [
+        ("*/", &["+ build.json"][..]),
+        ("**/", &["+ build.json"]),
+        ("build*/", &["+ build.json", "+ sub/b.json"]),
+        (
+            "build.json/",
+            &[
+                "+ build/a.json",
+                "+ build.json",
+                "+ build_link/b.json",
+                "+ sub/b.json",
+            ],
+        ),
+    ] {
+        let set = tree
+            .diff_with(&DiffOptions::default(), &excluding(&[pattern]))
+            .unwrap();
+        assert_eq!(outline(&set), left, "{pattern}");
+    }
+}
+
+#[test]
+fn an_invalid_exclude_pattern_is_an_error() {
     let invalid = DirOptions::default().exclude(["a{"]);
     assert!(matches!(invalid, Err(Error::Glob(_))));
 }
@@ -322,23 +354,86 @@ fn a_missing_root_is_an_error() {
     }
 }
 
-#[cfg(unix)]
+/// Takes away the right to read a directory, and gives it back on drop.
+struct Unreadable(PathBuf);
+
+impl Unreadable {
+    fn new(path: PathBuf) -> Self {
+        let dir = Unreadable(path);
+        dir.set_readable(false);
+        dir
+    }
+
+    #[cfg(unix)]
+    fn set_readable(&self, yes: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if yes { 0o755 } else { 0o000 };
+        fs::set_permissions(&self.0, fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+
+    #[cfg(windows)]
+    fn set_readable(&self, yes: bool) {
+        // S-1-1-0 is Everyone, whatever the language of the system.
+        let change = if yes {
+            ["/remove:d", "*S-1-1-0"]
+        } else {
+            ["/deny", "*S-1-1-0:(OI)(CI)(RX)"]
+        };
+        let out = std::process::Command::new("icacls")
+            .arg(&self.0)
+            .args(change)
+            .output()
+            .expect("run icacls");
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    // An administrator may read it all the same, and then there is nothing to test.
+    fn is_effective(&self) -> bool {
+        let effective = fs::read_dir(&self.0).is_err();
+        if !effective {
+            eprintln!("skipped: this user can read everything");
+        }
+        effective
+    }
+}
+
+impl Drop for Unreadable {
+    fn drop(&mut self) {
+        self.set_readable(true);
+    }
+}
+
 #[test]
 fn an_unreadable_directory_hides_what_is_below() {
-    use std::os::unix::fs::PermissionsExt;
-
     let tree = Tree::new();
     tree.both("sub/a.json", "{}").both("z.json", "{}");
-    let sub = tree.path("new/sub");
-    fs::set_permissions(&sub, fs::Permissions::from_mode(0o000)).unwrap();
-    let skipped = fs::read_dir(&sub).is_ok();
-    let found = tree.outline();
-    fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
-    if skipped {
-        eprintln!("skipped: this user can read everything");
+    let sub = Unreadable::new(tree.path("new/sub"));
+    if sub.is_effective() {
+        assert_eq!(tree.outline(), ["x sub old=false new=true"]);
+    }
+}
+
+#[test]
+fn a_link_that_cannot_be_examined_is_an_error() {
+    let tree = Tree::new();
+    tree.write("old/private/sub/a.json", r#"{"v":1}"#)
+        .write("new/private/sub/a.json", r#"{"v":2}"#);
+    link_dir(&tree, "old/link", "old/private/sub");
+    link_dir(&tree, "new/link", "new/private/sub");
+    let new = Unreadable::new(tree.path("new/private"));
+    if !new.is_effective() {
         return;
     }
-    assert_eq!(found, ["x sub old=false new=true"]);
+    assert_eq!(
+        tree.outline(),
+        ["x link old=false new=true", "x private old=false new=true"]
+    );
+    // Not even when neither side can be read: that is not "no differences".
+    let _old = Unreadable::new(tree.path("old/private"));
+    let set = tree
+        .diff_with(&DiffOptions::default(), &excluding(&["private"]))
+        .unwrap();
+    assert_eq!(outline(&set), ["x link old=true new=true"]);
 }
 
 #[cfg(unix)]

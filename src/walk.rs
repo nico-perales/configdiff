@@ -32,6 +32,14 @@ pub(crate) enum Node {
     Failed(String),
 }
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Exclude {
+    pub(crate) any: Option<GlobSet>,
+    // Patterns written with a trailing separator: only for directories, so that
+    // `*/` does not hide a file.
+    pub(crate) dirs: Option<GlobSet>,
+}
+
 struct Dir {
     path: PathBuf,
     key: Key,
@@ -42,7 +50,7 @@ struct Dir {
 }
 
 // Every entry below `root` except directories themselves.
-pub(crate) fn walk(root: &Path, exclude: Option<&GlobSet>) -> io::Result<Nodes> {
+pub(crate) fn walk(root: &Path, exclude: &Exclude) -> io::Result<Nodes> {
     let root = Root::new(root)?;
     let mut nodes = Nodes::new();
     let mut linked_dirs = 0;
@@ -72,7 +80,9 @@ pub(crate) fn walk(root: &Path, exclude: Option<&GlobSet>) -> io::Result<Nodes> 
             let path = dir.join(&name);
             let mut key = dir_key.clone();
             key.push(name);
-            if exclude.is_some_and(|set| set.is_match(display(&key))) {
+            let excluded_by =
+                |set: &Option<GlobSet>| set.as_ref().is_some_and(|s| s.is_match(display(&key)));
+            if excluded_by(&exclude.any) {
                 continue;
             }
             let found = match file_type {
@@ -87,6 +97,7 @@ pub(crate) fn walk(root: &Path, exclude: Option<&GlobSet>) -> io::Result<Nodes> 
                 Err(e) => {
                     nodes.insert(key, failed(e));
                 }
+                Ok(Found::Dir { .. }) if excluded_by(&exclude.dirs) => {}
                 Ok(Found::Dir { path, linked }) => {
                     linked_dirs += usize::from(linked);
                     if linked_dirs > MAX_LINKED_DIRS {
@@ -129,7 +140,7 @@ impl Found {
 // the directories it was found through.
 fn follow(root: &Root, link: &Path, dirs: &[Dir], current: usize) -> io::Result<Found> {
     let target = fs::read_link(link)?;
-    if let Some(path) = resolve(root, link) {
+    if let Some(path) = resolve(root, link)? {
         let file_type = fs::symlink_metadata(&path)?.file_type();
         if !(file_type.is_dir() && is_open(dirs, current, &path)) {
             return Ok(Found::new(path, file_type, true));

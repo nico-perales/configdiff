@@ -34,15 +34,19 @@ enum Step {
 }
 
 // Where a link inside the root leads, or None if it leaves the root, is broken or
-// goes through too many links. `link` must be in a directory already known to be
+// goes through too many links. An error means that it could not be found out, which
+// must not pass for any of those. `link` must be in a directory already known to be
 // inside, and what comes back is neither a link nor reached through one.
-pub(crate) fn resolve(root: &Root, link: &Path) -> Option<PathBuf> {
-    let mut current = link.parent()?.to_path_buf();
-    let mut pending = vec![Step::Down(link.file_name()?.to_owned())];
+pub(crate) fn resolve(root: &Root, link: &Path) -> io::Result<Option<PathBuf>> {
+    let (Some(dir), Some(name)) = (link.parent(), link.file_name()) else {
+        return Ok(None);
+    };
+    let mut current = dir.to_path_buf();
+    let mut pending = vec![Step::Down(name.to_owned())];
     let mut hops = 0;
     while let Some(step) = pending.pop() {
         let name = match step {
-            Step::Up if current == root.canonical => return None,
+            Step::Up if current == root.canonical => return Ok(None),
             Step::Up => {
                 current.pop();
                 continue;
@@ -50,21 +54,38 @@ pub(crate) fn resolve(root: &Root, link: &Path) -> Option<PathBuf> {
             Step::Down(name) => name,
         };
         let next = current.join(name);
-        if !fs::symlink_metadata(&next).ok()?.is_symlink() {
+        let metadata = match fs::symlink_metadata(&next) {
+            Ok(metadata) => metadata,
+            Err(e) if is_missing(&e) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if !metadata.is_symlink() {
             current = next;
             continue;
         }
         hops += 1;
         if hops > MAX_HOPS {
-            return None;
+            return Ok(None);
         }
-        let (from_root, steps) = target_parts(&fs::read_link(&next).ok()?, root)?;
+        let Some((from_root, steps)) = target_parts(&fs::read_link(&next)?, root) else {
+            return Ok(None);
+        };
         if from_root {
             current.clone_from(&root.canonical);
         }
         pending.extend(steps.into_iter().rev());
     }
-    Some(current)
+    Ok(Some(current))
+}
+
+// Nothing can exist there. Windows has its own error for a name that it does not
+// allow, such as `a?b`.
+fn is_missing(e: &io::Error) -> bool {
+    const ERROR_INVALID_NAME: i32 = 123;
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    ) || (cfg!(windows) && e.raw_os_error() == Some(ERROR_INVALID_NAME))
 }
 
 // What identifies the target of a link that is not followed. A link into the root

@@ -174,7 +174,8 @@ $ configdiff old new
 - **A broken file does not stop the rest.** It is listed with `x`, the reason goes
   to standard error, and the exit code is `2`, even with `--exit-zero`.
 - **`--exclude <GLOB>`** skips files and directories by relative path, with the same
-  rules as [`--ignore`](#ignore-patterns). `.gitignore` is not read.
+  rules as [`--ignore`](#ignore-patterns). With a trailing `/` it matches directories
+  only. `.gitignore` is not read.
 - **`.git` and names starting with `..`** are always skipped.
 - **Links are followed only while they stay inside the directory.** Any other link,
   Windows junctions included, is compared by its target and never opened.

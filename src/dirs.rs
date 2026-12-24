@@ -5,8 +5,6 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
 
-use globset::GlobSet;
-
 use crate::diff::{diff, whole_added, whole_removed};
 use crate::documents::{diff_streams, has_several};
 use crate::error::Error;
@@ -14,29 +12,45 @@ use crate::options::{DiffOptions, compile_globs};
 use crate::parse::{Format, parse_stream};
 use crate::set::{Entry, OpaqueChange, OpaqueKind, SetDiff, Status};
 use crate::value::Value;
-use crate::walk::{Key, Node, Nodes, display, walk};
+use crate::walk::{Exclude, Key, Node, Nodes, display, walk};
 
 #[derive(Debug, Clone, Default)]
 pub struct DirOptions {
-    exclude: Option<GlobSet>,
+    exclude: Exclude,
 }
 
 impl DirOptions {
     // Compiles exclude globs; patterns match the `/`-joined path relative to each
-    // root. `./docs/` means the same as `docs`.
+    // root. A leading `./` is dropped, and a trailing `/` matches directories only.
     pub fn exclude<I, S>(mut self, patterns: I) -> Result<Self, Error>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        self.exclude = compile_globs(patterns, trim_pattern)?;
+        let (mut any, mut dirs) = (Vec::new(), Vec::new());
+        for pattern in patterns {
+            let pattern = pattern.as_ref();
+            let trimmed = pattern.trim_end_matches(is_separator);
+            let list = if trimmed == pattern {
+                &mut any
+            } else {
+                &mut dirs
+            };
+            list.push(strip_current_dir(trimmed).to_owned());
+        }
+        self.exclude = Exclude {
+            any: compile_globs(any)?,
+            dirs: compile_globs(dirs)?,
+        };
         Ok(self)
     }
 }
 
-fn trim_pattern(pattern: &str) -> &str {
-    let is_separator = |c| c == '/' || (cfg!(windows) && c == '\\');
-    let pattern = pattern.trim_end_matches(is_separator);
+fn is_separator(c: char) -> bool {
+    c == '/' || (cfg!(windows) && c == '\\')
+}
+
+fn strip_current_dir(pattern: &str) -> &str {
     match pattern.strip_prefix('.') {
         Some(rest) if rest.starts_with(is_separator) => rest.trim_start_matches(is_separator),
         _ => pattern,
@@ -52,8 +66,7 @@ pub fn diff_dirs(
     dir_opts: &DirOptions,
 ) -> Result<SetDiff, Error> {
     let nodes = |root: &Path| {
-        walk(root, dir_opts.exclude.as_ref())
-            .map_err(|e| Error::Directory(root.display().to_string(), e))
+        walk(root, &dir_opts.exclude).map_err(|e| Error::Directory(root.display().to_string(), e))
     };
     Ok(diff_nodes(&nodes(old)?, &nodes(new)?, opts))
 }
