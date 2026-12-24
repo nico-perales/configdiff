@@ -354,3 +354,204 @@ fn special_files_are_never_read() {
     }
     assert_eq!(tree.outline(), ["Added Special fresh.yaml"]);
 }
+
+/// Links `link` to the directory `target`, both relative to the tree, by its
+/// absolute path: a junction on Windows, which needs no privileges.
+fn link_dir(tree: &Tree, link: &str, target: &str) {
+    let (link, target) = (tree.path(link), tree.path(target));
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("create symlink");
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .expect("run mklink");
+        assert!(out.status.success(), "{out:?}");
+    }
+}
+
+#[test]
+fn a_link_inside_the_root_is_followed() {
+    let tree = Tree::new();
+    tree.write("old/sub/a.yaml", "a: 1")
+        .write("new/sub/a.yaml", "a: 2");
+    link_dir(&tree, "old/link", "old/sub");
+    link_dir(&tree, "new/link", "new/sub");
+    assert_eq!(tree.outline(), ["~ link/a.yaml", "~ sub/a.yaml"]);
+}
+
+#[test]
+fn a_link_outside_the_root_is_opaque() {
+    let tree = Tree::new();
+    tree.write("elsewhere/secret.yaml", "a: 1")
+        .write("other/x.yaml", "a: 1");
+    link_dir(&tree, "old/same", "elsewhere");
+    link_dir(&tree, "new/same", "elsewhere");
+    link_dir(&tree, "old/moved", "elsewhere");
+    link_dir(&tree, "new/moved", "other");
+    link_dir(&tree, "new/fresh", "elsewhere");
+    assert_eq!(
+        tree.outline(),
+        ["Added Symlink fresh", "Differs Symlink moved"]
+    );
+}
+
+#[test]
+fn a_broken_link_is_opaque() {
+    let tree = Tree::new();
+    fs::create_dir(tree.path("new/target")).unwrap();
+    link_dir(&tree, "new/link", "new/target");
+    fs::remove_dir(tree.path("new/target")).unwrap();
+    assert_eq!(tree.outline(), ["Added Symlink link"]);
+}
+
+#[test]
+fn a_link_cycle_is_opaque() {
+    let tree = Tree::new();
+    tree.write("new/sub/a.yaml", "a: 1");
+    link_dir(&tree, "new/sub/to_root", "new");
+    link_dir(&tree, "new/sub/to_self", "new/sub");
+    assert_eq!(
+        tree.outline(),
+        [
+            "+ sub/a.yaml",
+            "Added Symlink sub/to_root",
+            "Added Symlink sub/to_self"
+        ]
+    );
+}
+
+#[test]
+fn equivalent_absolute_links_are_equal() {
+    let tree = Tree::new();
+    tree.both("sub/a.yaml", "a: 1");
+    link_dir(&tree, "old/sub/up", "old");
+    link_dir(&tree, "new/sub/up", "new");
+    assert!(tree.diff().is_empty(), "got: {:?}", tree.outline());
+}
+
+#[test]
+fn too_many_linked_directories_are_an_error() {
+    // Two ways to each next directory, and no cycle: about a million paths.
+    let tree = Tree::new();
+    for i in 0..20 {
+        fs::create_dir(tree.path(&format!("new/d{i:02}"))).unwrap();
+    }
+    for i in 0..19 {
+        for name in ["a", "b"] {
+            let next = format!("new/d{:02}", i + 1);
+            link_dir(&tree, &format!("new/d{i:02}/{name}"), &next);
+        }
+    }
+    let result = tree.diff_with(&DiffOptions::default(), &DirOptions::default());
+    let message = result.expect_err("a limit").to_string();
+    assert!(
+        message
+            .ends_with("more than 10,000 directories reached through links; exclude some of them"),
+        "{message}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn an_unc_symlink_is_never_opened() {
+    let tree = Tree::new();
+    let link = tree.path("new/x.yaml");
+    // Creating a symlink needs a privilege that not every account has.
+    if let Err(e) = std::os::windows::fs::symlink_file(r"\\127.0.0.1\nope\x.yaml", link) {
+        assert_eq!(e.raw_os_error(), Some(1314), "{e}");
+        eprintln!("skipped: this user cannot create symlinks");
+        return;
+    }
+    assert_eq!(tree.outline(), ["Added Symlink x.yaml"]);
+}
+
+#[cfg(unix)]
+mod symlinks {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn relative_targets_are_resolved_from_the_link() {
+        let tree = Tree::new();
+        tree.write("new/sub/a.yaml", "a: 1")
+            .write("outside.yaml", "a: 1");
+        for (link, target) in [
+            ("in.yaml", "sub/a.yaml"),
+            ("sub/up.yaml", "../sub/./a.yaml"),
+            // The name of the link decides the format.
+            ("plain", "sub/a.yaml"),
+            // Leaves the root, even if only to come back.
+            ("back.yaml", "../new/sub/a.yaml"),
+            ("out.yaml", "../outside.yaml"),
+            ("broken.yaml", "nowhere.yaml"),
+            ("through_file.yaml", "sub/a.yaml/x"),
+        ] {
+            symlink(target, tree.path(&format!("new/{link}"))).unwrap();
+        }
+        assert_eq!(
+            tree.outline(),
+            [
+                "Added Symlink back.yaml",
+                "Added Symlink broken.yaml",
+                "+ in.yaml",
+                "Added Symlink out.yaml",
+                "Added Bytes plain",
+                "+ sub/a.yaml",
+                "+ sub/up.yaml",
+                "Added Symlink through_file.yaml",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_link_to_itself_or_a_long_chain_is_opaque() {
+        let tree = Tree::new();
+        symlink("b.yaml", tree.path("new/a.yaml")).unwrap();
+        symlink("a.yaml", tree.path("new/b.yaml")).unwrap();
+        // l00 goes through 41 links and l01 through 40.
+        tree.write("new/l41.yaml", "a: 1");
+        for i in 0..41 {
+            let link = tree.path(&format!("new/l{i:02}.yaml"));
+            symlink(format!("l{:02}.yaml", i + 1), link).unwrap();
+        }
+        let found = tree.outline();
+        assert_eq!(
+            found[..4],
+            [
+                "Added Symlink a.yaml",
+                "Added Symlink b.yaml",
+                "Added Symlink l00.yaml",
+                "+ l01.yaml",
+            ]
+        );
+        assert_eq!(found.len(), 44);
+    }
+
+    #[test]
+    fn a_mounted_config_map_is_compared_by_content() {
+        let tree = Tree::new();
+        for (side, value) in [("old", 1), ("new", 2)] {
+            tree.write(
+                &format!("{side}/..2026_x/config.yaml"),
+                format!("a: {value}"),
+            );
+            symlink("..2026_x", tree.path(&format!("{side}/..data"))).unwrap();
+            let link = tree.path(&format!("{side}/config.yaml"));
+            symlink("..data/config.yaml", link).unwrap();
+        }
+        assert_eq!(tree.outline(), ["~ config.yaml"]);
+    }
+
+    #[test]
+    fn a_link_to_a_special_file_is_never_read() {
+        let tree = Tree::new();
+        symlink("/dev/zero", tree.path("new/zero.yaml")).unwrap();
+        assert_eq!(tree.outline(), ["Added Symlink zero.yaml"]);
+    }
+}

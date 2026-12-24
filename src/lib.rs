@@ -4,6 +4,7 @@ mod diff;
 mod dirs;
 mod documents;
 mod error;
+mod links;
 mod options;
 mod parse;
 mod path;
