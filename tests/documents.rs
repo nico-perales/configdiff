@@ -3,8 +3,8 @@
 use proptest::prelude::*;
 
 use configdiff::{
-    ChangeKind, DiffOptions, Format, SetDiff, Status, Value, diff, diff_streams, parse, parse_auto,
-    parse_stream, parse_stream_auto,
+    ChangeKind, DiffOptions, Error, Format, SetDiff, Status, Value, diff, diff_documents_str,
+    diff_streams, parse, parse_auto, parse_stream, parse_stream_auto, render,
 };
 
 fn stream(text: &str) -> Vec<Value> {
@@ -571,4 +571,164 @@ proptest! {
             .collect();
         prop_assert_eq!(changes, plain.into_changes());
     }
+}
+
+const OLD_STREAM: &str = "\
+kind: Deployment
+metadata: {name: web, namespace: default}
+spec: {replicas: 2}
+---
+kind: ConfigMap
+metadata: {name: app-7h2k9mt8b4}
+data: {LOG_LEVEL: info}
+---
+kind: Service
+metadata: {name: old}
+";
+
+const NEW_STREAM: &str = "\
+kind: ConfigMap
+metadata: {name: app-b5d2g8m4kf}
+data: {LOG_LEVEL: debug}
+---
+kind: Deployment
+metadata: {name: web, namespace: default}
+spec: {replicas: 3}
+---
+kind: Service
+metadata: {name: api}
+";
+
+fn diff_text(old: &str, new: &str, opts: &DiffOptions) -> SetDiff {
+    diff_streams(&stream(old), &stream(new), opts)
+}
+
+fn pretty(old: &str, new: &str, opts: &DiffOptions) -> String {
+    render::pretty::render_set(&diff_text(old, new, opts), false)
+}
+
+#[test]
+fn set_output_groups_changes_by_document() {
+    assert_eq!(
+        pretty(OLD_STREAM, NEW_STREAM, &DiffOptions::default()),
+        r#"~ Deployment default/web
+    ~ spec.replicas: 2 -> 3
+~ ConfigMap app-7h2k9mt8b4 -> ConfigMap app-b5d2g8m4kf
+    ~ metadata.name: "app-7h2k9mt8b4" -> "app-b5d2g8m4kf"
+    ~ data.LOG_LEVEL: "info" -> "debug"
+- Service old
++ Service api
+
+5 changes in 4 documents
+"#
+    );
+}
+
+#[test]
+fn set_summary_uses_the_singular() {
+    let out = pretty("a: 1\n", "a: 2\n", &DiffOptions::default());
+    assert_eq!(
+        out,
+        "~ document 1\n    ~ a: 1 -> 2\n\n1 change in 1 document\n"
+    );
+}
+
+#[test]
+fn an_empty_set_prints_no_differences() {
+    let set = SetDiff::default();
+    let plain = diff(&Value::Null, &Value::Null, &DiffOptions::default());
+    for color in [false, true] {
+        assert_eq!(
+            render::pretty::render_set(&set, color),
+            render::pretty::render(&plain, color)
+        );
+    }
+}
+
+#[test]
+fn expanded_documents_list_their_leaves() {
+    let service = "kind: Service\nmetadata: {name: api}\n";
+    let opts = DiffOptions::default().expand(true);
+    assert_eq!(
+        pretty("", service, &opts),
+        r#"+ Service api
+    + kind: "Service"
+    + metadata.name: "api"
+
+2 changes in 1 document
+"#
+    );
+}
+
+#[test]
+fn a_changed_root_is_shown_under_its_document() {
+    assert_eq!(
+        pretty("5\n", "a: 1\nb: 2\n", &DiffOptions::default()),
+        "~ document 1\n    ! (root): integer 5 -> object {2 keys}\n\n1 change in 1 document\n"
+    );
+}
+
+#[test]
+fn control_characters_in_labels_are_escaped() {
+    let old = json(r#"{"kind":"Service","metadata":{"name":"we\u001b[31mb"}}"#);
+    let set = diff_streams(&[old], &[], &DiffOptions::default());
+    assert_eq!(
+        render::pretty::render_set(&set, false).lines().next(),
+        Some(r"- Service we\u{1b}[31mb")
+    );
+}
+
+#[test]
+fn set_json_is_a_superset_of_the_plain_one() {
+    let web = |replicas| {
+        format!(
+            "kind: Deployment\nmetadata: {{name: web, namespace: default}}\nspec: {{replicas: {replicas}}}\n"
+        )
+    };
+    let set = diff_text(&web(2), &web(3), &DiffOptions::default());
+    assert_eq!(
+        render::json::render_set(&set, false),
+        concat!(
+            r#"{"summary":{"added":0,"removed":0,"changed":1,"type_changed":0,"total":1,"documents":1,"errors":0},"#,
+            r#""changes":[{"document":"Deployment default/web","path":"spec.replicas","kind":"changed","old":2,"new":3}],"#,
+            r#""documents":[{"document":"Deployment default/web","status":"modified"}],"errors":[]}"#
+        )
+    );
+}
+
+#[test]
+fn set_json_reports_renamed_added_and_removed_documents() {
+    let set = diff_text(OLD_STREAM, NEW_STREAM, &DiffOptions::default());
+    let out: serde_json::Value =
+        serde_json::from_str(&render::json::render_set(&set, true)).expect("valid json");
+
+    let documents = out["documents"].as_array().unwrap();
+    let statuses: Vec<_> = documents.iter().map(|d| d["status"].clone()).collect();
+    assert_eq!(statuses, ["modified", "modified", "removed", "added"]);
+    assert_eq!(documents[1]["old_document"], "ConfigMap app-7h2k9mt8b4");
+    assert_eq!(documents[1]["document"], "ConfigMap app-b5d2g8m4kf");
+    assert!(documents[0].get("old_document").is_none());
+
+    let changes = out["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 5);
+    assert_eq!(changes[1]["old_document"], "ConfigMap app-7h2k9mt8b4");
+    let added = changes.last().unwrap();
+    assert_eq!(added["document"], "Service api");
+    assert_eq!(added["path"], "(root)");
+    assert_eq!(added["kind"], "added");
+    assert_eq!(added["new"]["metadata"]["name"], "api");
+}
+
+#[test]
+fn documents_can_be_compared_from_text() {
+    let opts = DiffOptions::default();
+    let yaml = Some(Format::Yaml);
+    assert_eq!(
+        diff_documents_str(OLD_STREAM, NEW_STREAM, yaml, yaml, &opts).unwrap(),
+        diff_text(OLD_STREAM, NEW_STREAM, &opts)
+    );
+    assert!(matches!(
+        diff_documents_str("hello", OLD_STREAM, None, yaml, &opts),
+        Err(Error::UnknownFormat(_))
+    ));
 }

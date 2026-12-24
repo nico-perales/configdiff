@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use anstyle::{AnsiColor, Color, Style};
 
 use crate::diff::{Change, ChangeKind, Diff, Summary};
+use crate::set::{Entry, SetDiff, Status};
 
 const ADDED: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green)));
 const REMOVED: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Red)));
@@ -32,6 +33,79 @@ pub fn render(diff: &Diff, color: bool) -> String {
     render_summary(&mut out, &diff.summary(), color);
     out.push('\n');
     out
+}
+
+// One header per document, with its changes indented below.
+#[must_use]
+pub fn render_set(set: &SetDiff, color: bool) -> String {
+    if set.is_empty() {
+        return render(&Diff::default(), color);
+    }
+
+    let mut out = String::new();
+    for entry in set.entries() {
+        render_header(&mut out, entry, color);
+        out.push('\n');
+        let whole = matches!(entry.status, Status::Added(_) | Status::Removed(_));
+        for change in entry.status.diff().changes() {
+            // The header alone already says that a whole document came or went.
+            if whole && change.path.is_root() {
+                continue;
+            }
+            out.push_str("    ");
+            render_change(&mut out, change, color);
+            out.push('\n');
+        }
+    }
+
+    let changes = total(&set.summary());
+    let documents = set.entries().len();
+    let _ = writeln!(
+        out,
+        "\n{changes} change{} in {documents} document{}",
+        plural(changes),
+        plural(documents)
+    );
+    out
+}
+
+fn render_header(out: &mut String, entry: &Entry, color: bool) {
+    let (style, sign) = match entry.status {
+        Status::Added(_) => (ADDED, "+ "),
+        Status::Removed(_) => (REMOVED, "- "),
+        Status::Modified(_) => (CHANGED, "~ "),
+    };
+    paint(out, style, sign, color);
+    if let Some(old) = &entry.old_document {
+        paint(out, BOLD, &printable(old), color);
+        out.push(' ');
+        paint(out, DIM, "->", color);
+        out.push(' ');
+    }
+    if let Some(document) = &entry.document {
+        paint(out, BOLD, &printable(document), color);
+    }
+}
+
+// Labels come from the input, so nothing in them may reach the terminal raw.
+fn printable(label: &str) -> String {
+    let mut out = String::with_capacity(label.len());
+    for c in label.chars() {
+        if matches!(c, '\'' | '"' | '\\') {
+            out.push(c);
+        } else {
+            out.extend(c.escape_debug());
+        }
+    }
+    out
+}
+
+fn total(s: &Summary) -> usize {
+    s.added + s.removed + s.changed + s.type_changed
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
 }
 
 fn render_change(out: &mut String, change: &Change, color: bool) {
@@ -74,12 +148,8 @@ fn render_change(out: &mut String, change: &Change, color: bool) {
 }
 
 fn render_summary(out: &mut String, s: &Summary, color: bool) {
-    let total = s.added + s.removed + s.changed + s.type_changed;
-    let _ = write!(out, "{total} change");
-    if total != 1 {
-        out.push('s');
-    }
-    out.push_str(": ");
+    let total = total(s);
+    let _ = write!(out, "{total} change{}: ", plural(total));
 
     let mut parts: Vec<(Style, String)> = Vec::new();
     if s.added > 0 {

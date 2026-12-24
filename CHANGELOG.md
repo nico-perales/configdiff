@@ -27,6 +27,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Library API with an optional `cli` feature so library consumers avoid CLI deps.
 - Exact float round-tripping when parsing JSON (`serde_json`'s `float_roundtrip`),
   so precise numeric values are never silently altered.
+- Library: `parse_stream` and `parse_stream_auto` read every document of a YAML
+  stream; `diff_streams` and `diff_documents_str` pair and compare them, returning
+  a `SetDiff` that `render::pretty::render_set` and `render::json::render_set` print
+  grouped by document.
 
 ### Fixed
 

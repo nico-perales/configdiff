@@ -5,7 +5,9 @@ use std::fmt::Write as _;
 use std::hash::Hash;
 
 use crate::diff::{diff, whole_added, whole_removed};
+use crate::error::Error;
 use crate::options::DiffOptions;
+use crate::parse::{Format, parse_stream_auto};
 use crate::set::{Entry, SetDiff, Status};
 use crate::value::Value;
 
@@ -47,6 +49,19 @@ pub fn diff_streams(old: &[Value], new: &[Value], opts: &DiffOptions) -> SetDiff
         }
     }
     SetDiff { entries }
+}
+
+// Parse two streams (inferring format when not given) and diff their documents.
+pub fn diff_documents_str(
+    old: &str,
+    new: &str,
+    old_format: Option<Format>,
+    new_format: Option<Format>,
+    opts: &DiffOptions,
+) -> Result<SetDiff, Error> {
+    let old = parse_stream_auto(old, old_format)?;
+    let new = parse_stream_auto(new, new_format)?;
+    Ok(diff_streams(&old, &new, opts))
 }
 
 fn lone_entry(doc: &Doc, status: Status) -> Entry {

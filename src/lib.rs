@@ -12,7 +12,7 @@ mod value;
 pub mod render;
 
 pub use diff::{Change, ChangeKind, Diff, Summary, diff};
-pub use documents::diff_streams;
+pub use documents::{diff_documents_str, diff_streams};
 pub use error::Error;
 pub use options::{ArrayStrategy, DiffOptions};
 pub use parse::{Format, parse, parse_auto, parse_stream, parse_stream_auto};
