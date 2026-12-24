@@ -496,3 +496,17 @@ fn a_bom_inside_the_text_is_kept() {
         Value::String("x\u{feff}y".to_owned())
     );
 }
+
+#[test]
+fn summaries_use_the_singular_for_one_element() {
+    for (text, expected) in [
+        ("[]", "[0 items]"),
+        ("[1]", "[1 item]"),
+        ("[1,2]", "[2 items]"),
+        ("{}", "{0 keys}"),
+        (r#"{"a":1}"#, "{1 key}"),
+        (r#"{"a":1,"b":2}"#, "{2 keys}"),
+    ] {
+        assert_eq!(json(text).to_string(), expected);
+    }
+}

@@ -63,7 +63,9 @@ impl fmt::Display for Value {
             Value::Integer(i) => write!(f, "{i}"),
             Value::Float(x) => write!(f, "{x}"),
             Value::String(s) => write!(f, "{s:?}"),
+            Value::Array(a) if a.len() == 1 => f.write_str("[1 item]"),
             Value::Array(a) => write!(f, "[{} items]", a.len()),
+            Value::Object(m) if m.len() == 1 => f.write_str("{1 key}"),
             Value::Object(m) => write!(f, "{{{} keys}}", m.len()),
         }
     }
