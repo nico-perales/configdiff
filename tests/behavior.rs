@@ -510,3 +510,28 @@ fn summaries_use_the_singular_for_one_element() {
         assert_eq!(json(text).to_string(), expected);
     }
 }
+
+#[test]
+fn star_in_ignore_globs_also_matches_slashes() {
+    let opts = DiffOptions::default().ignore(["*/b"]).unwrap();
+    let d = diff(
+        &json(r#"{"metadata":{"a":{"b":1},"c":1}}"#),
+        &json(r#"{"metadata":{"a":{"b":2},"c":2}}"#),
+        &opts,
+    );
+    assert_eq!(d.len(), 1, "got: {:?}", d.changes());
+    assert_eq!(d.changes()[0].path.to_string(), "metadata.c");
+}
+
+#[test]
+fn star_covers_kubernetes_keys_with_slashes() {
+    let opts = DiffOptions::default()
+        .ignore(["metadata/annotations/*"])
+        .unwrap();
+    let d = diff(
+        &json(r#"{"metadata":{"annotations":{"app.kubernetes.io/name":"a"}}}"#),
+        &json(r#"{"metadata":{"annotations":{"app.kubernetes.io/name":"b"}}}"#),
+        &opts,
+    );
+    assert!(d.is_empty(), "got: {:?}", d.changes());
+}

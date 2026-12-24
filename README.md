@@ -141,11 +141,18 @@ removals), while still printing every change. `--exit-zero` forces `0` regardles
 
 Ignore globs are matched against a `/`-joined form of each path, where object keys
 and array indices are segments — the node at `server.hosts[2].name` is matched as
-`server/hosts/2/name`. Use `*` within a segment and `**` across segments:
+`server/hosts/2/name`. Ignoring a node ignores everything under it.
+
+`*` matches any run of characters, **including `/`**, so it can span segments:
 
 - `**/updated_at` — every `updated_at` key at any depth
-- `metadata/*` — every direct child of `metadata`
-- `server/hosts/*/name` — the `name` of every host
+- `metadata/*` — everything under `metadata`
+- `server/hosts/*/name` — the `name` of every host (and any `name` deeper below one)
+
+This is deliberate: Kubernetes label and annotation keys contain `/`
+(`app.kubernetes.io/name`), and `metadata/annotations/*` must cover them. The
+flip side is that a key containing `/` and a nested path look the same to a glob:
+`a/b` matches both the key `"a/b"` and the key `b` inside `a`.
 
 ### Array strategies
 

@@ -43,6 +43,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `configdiff - -` is rejected instead of reading standard input twice and
   reporting a bogus difference.
 - Summaries use the singular for a single element: `{1 key}`, `[1 item]`.
+- The README said `*` in `--ignore` globs stays within one path segment; it has
+  always matched `/` too. The documentation now says so, and tests pin the behavior.
 
 ### Security
 
