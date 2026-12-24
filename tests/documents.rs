@@ -1,7 +1,9 @@
 //! Multi-document streams: reading, pairing and rendering, through the public API.
 
+use proptest::prelude::*;
+
 use configdiff::{
-    ChangeKind, DiffOptions, Format, SetDiff, Status, Value, diff_streams, parse, parse_auto,
+    ChangeKind, DiffOptions, Format, SetDiff, Status, Value, diff, diff_streams, parse, parse_auto,
     parse_stream, parse_stream_auto,
 };
 
@@ -244,7 +246,7 @@ fn a_list_is_replaced_by_its_items() {
         ]}"#,
     );
     let items = list.as_object().unwrap()["items"].as_array().unwrap();
-    let set = diff_streams(&[list.clone()], items, &DiffOptions::default());
+    let set = diff_streams(std::slice::from_ref(&list), items, &DiffOptions::default());
     assert!(set.is_empty(), "got: {:?}", outline(&set));
 
     assert_eq!(
@@ -344,4 +346,229 @@ fn summary_adds_up_every_entry() {
         ),
         (1, 1, 2, 0)
     );
+}
+
+#[test]
+fn a_namespace_missing_on_one_side_still_pairs() {
+    let (bare, full) = ("web", "default/web");
+    assert_eq!(
+        pair_up(&[k8s("Deployment", bare, 1)], &[k8s("Deployment", full, 2)]),
+        ["~ Deployment web -> Deployment default/web"]
+    );
+    assert_eq!(
+        pair_up(&[k8s("Deployment", full, 1)], &[k8s("Deployment", bare, 2)]),
+        ["~ Deployment default/web -> Deployment web"]
+    );
+}
+
+#[test]
+fn an_ambiguous_namespace_does_not_pair() {
+    let one = [k8s("Deployment", "web", 1)];
+    let two = [k8s("Deployment", "a/web", 1), k8s("Deployment", "b/web", 1)];
+    assert_eq!(
+        pair_up(&one, &two),
+        [
+            "- Deployment web",
+            "+ Deployment a/web",
+            "+ Deployment b/web"
+        ]
+    );
+    assert_eq!(
+        pair_up(&two, &one),
+        [
+            "- Deployment a/web",
+            "- Deployment b/web",
+            "+ Deployment web"
+        ]
+    );
+}
+
+#[test]
+fn leftover_duplicates_do_not_reach_later_passes() {
+    let web = k8s("Deployment", "web", 1);
+    assert_eq!(
+        pair_up(&[web.clone(), web], &[k8s("Deployment", "default/web", 1)]),
+        [
+            "- Deployment web #1",
+            "- Deployment web #2",
+            "+ Deployment default/web"
+        ]
+    );
+}
+
+#[test]
+fn kustomize_hash_suffixes_pair() {
+    for (kind, old, new) in [
+        ("ConfigMap", "app-7h2k9mt8b4", "app-b5d2g8m4kf"),
+        ("ConfigMap", "app-7h2k9mt8b4", "app"),
+        ("ConfigMap", "app", "app-7h2k9mt8b4"),
+        ("ConfigMap", "app-prod-7h2k9mt8b4", "app-prod-b5d2g8m4kf"),
+        ("ConfigMap", "ns/app-7h2k9mt8b4", "ns/app-b5d2g8m4kf"),
+        ("ConfigMap", "app-7h2k9mt8b4", "ns/app-b5d2g8m4kf"),
+        ("Secret", "app-7h2k9mt8b4", "app-b5d2g8m4kf"),
+    ] {
+        assert_eq!(
+            pair_up(&[k8s(kind, old, 1)], &[k8s(kind, new, 2)]),
+            [format!("~ {kind} {old} -> {kind} {new}")]
+        );
+    }
+}
+
+#[test]
+fn kustomize_pairing_is_strict() {
+    let hashed = "app-7h2k9mt8b4";
+    for (kind, old, new) in [
+        // Several candidates, on either side.
+        (
+            "ConfigMap",
+            &[hashed][..],
+            &["app-b5d2g8m4kf", "app-2c4d6f8b9k"][..],
+        ),
+        (
+            "ConfigMap",
+            &["app-b5d2g8m4kf", "app-2c4d6f8b9k"],
+            &[hashed],
+        ),
+        // Nine characters, and one outside the hash alphabet.
+        ("ConfigMap", &["app-7h2k9mt8b"], &["app-b5d2g8m4kf"]),
+        ("ConfigMap", &["app-7h2k9mt8ba"], &["app-b5d2g8m4kf"]),
+        // Kustomize only hashes ConfigMaps and Secrets.
+        ("Deployment", &[hashed], &["app-b5d2g8m4kf"]),
+        ("ConfigMap", &["a/app-7h2k9mt8b4"], &["b/app-b5d2g8m4kf"]),
+        ("ConfigMap", &["-7h2k9mt8b4"], &["-b5d2g8m4kf"]),
+    ] {
+        let docs = |names: &[&str]| -> Vec<Value> {
+            names.iter().map(|name| k8s(kind, name, 1)).collect()
+        };
+        let expected: Vec<String> = old
+            .iter()
+            .map(|name| format!("- {kind} {name}"))
+            .chain(new.iter().map(|name| format!("+ {kind} {name}")))
+            .collect();
+        assert_eq!(pair_up(&docs(old), &docs(new)), expected);
+    }
+}
+
+#[test]
+fn an_exact_name_wins_over_the_hash() {
+    let config = |name, v| k8s("ConfigMap", name, v);
+    assert_eq!(
+        pair_up(
+            &[config("app-7h2k9mt8b4", 1)],
+            &[config("app-b5d2g8m4kf", 2), config("app-7h2k9mt8b4", 2)]
+        ),
+        ["~ ConfigMap app-7h2k9mt8b4", "+ ConfigMap app-b5d2g8m4kf"]
+    );
+}
+
+#[test]
+fn odd_names_do_not_panic() {
+    // The last two have a two-byte character right where the suffix is cut.
+    for name in ["-", "ñ2456789bc", "ñ2456789bcd"] {
+        assert_eq!(
+            pair_up(&[k8s("ConfigMap", name, 1)], &[k8s("ConfigMap", "app", 1)]),
+            [format!("- ConfigMap {name}"), "+ ConfigMap app".to_owned()]
+        );
+    }
+    assert_eq!(
+        pair_up(
+            &[k8s("ConfigMap", "ñ-7h2k9mt8b4", 1)],
+            &[k8s("ConfigMap", "ñ-b5d2g8m4kf", 1)]
+        ),
+        ["~ ConfigMap ñ-7h2k9mt8b4 -> ConfigMap ñ-b5d2g8m4kf"]
+    );
+}
+
+/// Few kinds, names and namespaces, so that documents collide often.
+fn arb_resource() -> impl Strategy<Value = Value> {
+    let kind = prop::sample::select(vec!["ConfigMap", "Secret", "Deployment"]);
+    let name = prop::sample::select(vec![
+        "app",
+        "app-7h2k9mt8b4",
+        "app-b5d2g8m4kf",
+        "app-2c4d6f8b9k",
+        "web",
+    ]);
+    let namespace = prop::sample::select(vec!["", "a/", "b/"]);
+    (kind, namespace, name, 0..3i64)
+        .prop_map(|(kind, namespace, name, v)| k8s(kind, &format!("{namespace}{name}"), v))
+}
+
+fn arb_stream() -> impl Strategy<Value = Vec<Value>> {
+    let document = prop_oneof![
+        6 => arb_resource(),
+        1 => Just(Value::Null),
+        2 => (0..3i64).prop_map(|n| json(&format!(r#"{{"a":{n}}}"#))),
+    ];
+    prop::collection::vec(document, 0..10)
+}
+
+/// A stream of resources with unique identities, and the same one shuffled.
+fn arb_shuffled() -> impl Strategy<Value = (Vec<Value>, Vec<Value>)> {
+    prop::collection::vec(arb_resource(), 0..12)
+        .prop_map(|docs| {
+            let mut seen = std::collections::HashSet::new();
+            docs.into_iter()
+                .filter(|doc| {
+                    let object = doc.as_object().unwrap();
+                    let metadata = object["metadata"].as_object().unwrap();
+                    let namespace = metadata.get("namespace").map(ToString::to_string);
+                    let identity = (
+                        object["kind"].to_string(),
+                        namespace,
+                        metadata["name"].to_string(),
+                    );
+                    seen.insert(identity)
+                })
+                .collect::<Vec<_>>()
+        })
+        .prop_flat_map(|docs| (Just(docs.clone()), Just(docs).prop_shuffle()))
+}
+
+fn sorted_entries(old: &[Value], new: &[Value]) -> Vec<String> {
+    let set = diff_streams(old, new, &DiffOptions::default());
+    let mut entries: Vec<String> = set.entries().iter().map(|e| format!("{e:?}")).collect();
+    entries.sort();
+    entries
+}
+
+proptest! {
+    /// A stream never differs from itself, repeated and null documents included.
+    #[test]
+    fn a_stream_never_differs_from_itself(docs in arb_stream()) {
+        let set = diff_streams(&docs, &docs, &DiffOptions::default());
+        prop_assert!(set.is_empty(), "got: {:?}", outline(&set));
+    }
+
+    /// With unique identities, the order of the documents changes nothing.
+    #[test]
+    fn order_does_not_matter_when_identities_are_unique(
+        (old, old_shuffled) in arb_shuffled(),
+        (new, new_shuffled) in arb_shuffled(),
+    ) {
+        prop_assert_eq!(
+            sorted_entries(&old, &new),
+            sorted_entries(&old_shuffled, &new_shuffled)
+        );
+    }
+
+    /// One plain document per side reports exactly what `diff` does.
+    #[test]
+    fn one_plain_document_per_side_matches_diff(
+        a in prop::collection::btree_map("[a-d]", 0..3i64, 0..4),
+        b in prop::collection::btree_map("[a-d]", 0..3i64, 0..4),
+    ) {
+        let [a, b] = [a, b].map(|m| json(&serde_json::to_string(&m).unwrap()));
+        let plain = diff(&a, &b, &DiffOptions::default());
+        let set = diff_streams(&[a], &[b], &DiffOptions::default());
+        let changes: Vec<_> = set
+            .entries()
+            .iter()
+            .flat_map(|entry| match &entry.status {
+                Status::Modified(d) => d.changes().to_vec(),
+                other => panic!("unexpected status: {other:?}"),
+            })
+            .collect();
+        prop_assert_eq!(changes, plain.into_changes());
+    }
 }

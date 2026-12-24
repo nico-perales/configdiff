@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::hash::Hash;
 
 use crate::diff::{diff, whole_added, whole_removed};
 use crate::options::DiffOptions;
@@ -14,6 +15,8 @@ pub fn diff_streams(old: &[Value], new: &[Value], opts: &DiffOptions) -> SetDiff
     let mut new = prepare(new);
     let mut pairing = Pairing::new(old.len(), new.len());
     pairing.by_identity(&mut old, &mut new);
+    pairing.by_missing_namespace(&old, &new);
+    pairing.by_kustomize_base(&old, &new);
     pairing.by_order(&old, &new);
 
     let mut entries = Vec::new();
@@ -61,6 +64,22 @@ struct Identity<'a> {
     kind: &'a str,
     namespace: Option<&'a str>,
     name: &'a str,
+}
+
+impl Identity<'_> {
+    // Exactly one of the two says which namespace it lives in.
+    fn namespace_missing_on_one_side(&self, other: &Self) -> bool {
+        self.namespace.is_some() != other.namespace.is_some()
+    }
+}
+
+// Kustomize names generated ConfigMaps and Secrets `<base>-<hash>`: ten characters
+// of its own alphabet, always last.
+fn kustomize_base(name: &str) -> Option<&str> {
+    const HASH_LEN: usize = 10;
+    let (base, hash) = name.rsplit_once('-')?;
+    let is_hash = hash.len() == HASH_LEN && hash.bytes().all(|b| b"2456789bcdfghkmt".contains(&b));
+    (is_hash && !base.is_empty()).then_some(base)
 }
 
 struct Doc<'a> {
@@ -151,6 +170,21 @@ fn non_empty_str(value: Option<&Value>) -> Option<&str> {
     }
 }
 
+fn open_identities<'a>(docs: &[Doc<'a>], slots: &[Slot]) -> Vec<(usize, Identity<'a>)> {
+    docs.iter()
+        .zip(slots)
+        .enumerate()
+        .filter(|(_, (_, slot))| **slot == Slot::Open)
+        .filter_map(|(i, (doc, _))| doc.identity.map(|id| (i, id)))
+        .collect()
+}
+
+// The only element of an iterator, or None if it has none or several.
+fn sole<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+    let first = items.next()?;
+    items.next().is_none().then_some(first)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Slot {
     // Still looking for a partner.
@@ -206,6 +240,66 @@ impl Pairing {
             }
             for (&i, &j) in olds.iter().zip(&news) {
                 self.pair(i, j);
+            }
+        }
+    }
+
+    // Same kind and name, with the namespace written on one side only.
+    fn by_missing_namespace(&mut self, old: &[Doc], new: &[Doc]) {
+        self.by_sole_candidate(
+            old,
+            new,
+            |id| Some((id.kind, id.name)),
+            Identity::namespace_missing_on_one_side,
+        );
+    }
+
+    // Same generated ConfigMap or Secret, whose hash changed with its content.
+    fn by_kustomize_base(&mut self, old: &[Doc], new: &[Doc]) {
+        self.by_sole_candidate(
+            old,
+            new,
+            |id| {
+                matches!(id.kind, "ConfigMap" | "Secret")
+                    .then(|| (id.kind, kustomize_base(id.name).unwrap_or(id.name)))
+            },
+            |o, n| {
+                (kustomize_base(o.name).is_some() || kustomize_base(n.name).is_some())
+                    && (o.namespace == n.namespace || o.namespace_missing_on_one_side(n))
+            },
+        );
+    }
+
+    // Pairs two open documents only when each is the other's sole candidate, so an
+    // ambiguous match is never guessed. Candidates share `key` and pass `matches`;
+    // they are all worked out before pairing, so document order cannot matter.
+    fn by_sole_candidate<'a, K: Eq + Hash>(
+        &mut self,
+        old: &[Doc<'a>],
+        new: &[Doc<'a>],
+        key: impl Fn(&Identity<'a>) -> Option<K>,
+        matches: impl Fn(&Identity<'a>, &Identity<'a>) -> bool,
+    ) {
+        type Side<'a> = Vec<(usize, Identity<'a>)>;
+        let mut groups: HashMap<K, (Side<'a>, Side<'a>)> = HashMap::new();
+        for (i, id) in open_identities(old, &self.old) {
+            if let Some(k) = key(&id) {
+                groups.entry(k).or_default().0.push((i, id));
+            }
+        }
+        for (j, id) in open_identities(new, &self.new) {
+            if let Some(k) = key(&id) {
+                groups.entry(k).or_default().1.push((j, id));
+            }
+        }
+        for (olds, news) in groups.into_values() {
+            for (i, o) in &olds {
+                let Some((j, n)) = sole(news.iter().filter(|(_, n)| matches(o, n))) else {
+                    continue;
+                };
+                if sole(olds.iter().filter(|(_, o)| matches(o, n))).is_some() {
+                    self.pair(*i, *j);
+                }
             }
         }
     }
