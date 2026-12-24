@@ -1,0 +1,12 @@
+exit: 1
+--- stdout ---
+~ Cargo.toml
+    ~ package.version: "1.0.0" -> "1.1.0"
+~ chart/deploy.yaml (template, compared as text; contents differ)
++ env/prod.json
+- legacy.ini
+
+4 changes in 4 files
+
+--- stderr ---
+

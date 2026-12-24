@@ -1,0 +1,113 @@
+exit: 1
+--- stdout ---
+{
+  "summary": {
+    "added": 1,
+    "removed": 2,
+    "changed": 4,
+    "type_changed": 0,
+    "total": 7,
+    "documents": 7,
+    "errors": 0
+  },
+  "changes": [
+    {
+      "file": "Cargo.toml",
+      "path": "package.version",
+      "kind": "changed",
+      "old": "1.0.0",
+      "new": "1.1.0"
+    },
+    {
+      "file": "chart/deploy.yaml",
+      "path": "(root)",
+      "kind": "changed",
+      "opaque": "template"
+    },
+    {
+      "file": "env/prod.json",
+      "path": "(root)",
+      "kind": "added",
+      "new": {
+        "debug": false,
+        "limits": {
+          "cpu": 2
+        }
+      }
+    },
+    {
+      "file": "k8s/app.yaml",
+      "document": "Deployment web",
+      "path": "spec.replicas",
+      "kind": "changed",
+      "old": 2,
+      "new": 3
+    },
+    {
+      "file": "k8s/app.yaml",
+      "document": "Service old",
+      "path": "(root)",
+      "kind": "removed",
+      "old": {
+        "kind": "Service",
+        "metadata": {
+          "name": "old"
+        }
+      }
+    },
+    {
+      "file": "legacy.ini",
+      "path": "(root)",
+      "kind": "removed",
+      "old": {
+        "s": {
+          "a": "1"
+        }
+      }
+    },
+    {
+      "file": "run.sh",
+      "path": "(root)",
+      "kind": "changed",
+      "opaque": "bytes"
+    }
+  ],
+  "documents": [
+    {
+      "file": "Cargo.toml",
+      "status": "modified"
+    },
+    {
+      "file": "chart/deploy.yaml",
+      "status": "modified",
+      "opaque": "template"
+    },
+    {
+      "file": "env/prod.json",
+      "status": "added"
+    },
+    {
+      "file": "k8s/app.yaml",
+      "document": "Deployment web",
+      "status": "modified"
+    },
+    {
+      "file": "k8s/app.yaml",
+      "document": "Service old",
+      "status": "removed"
+    },
+    {
+      "file": "legacy.ini",
+      "status": "removed"
+    },
+    {
+      "file": "run.sh",
+      "status": "modified",
+      "opaque": "bytes"
+    }
+  ],
+  "errors": []
+}
+
+--- stderr ---
+

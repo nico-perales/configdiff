@@ -1,0 +1,6 @@
+exit: 2
+--- stdout ---
+
+--- stderr ---
+configdiff: cannot compare a directory with a file: old is a directory and b.json is not
+

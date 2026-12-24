@@ -9,18 +9,18 @@ use clap::{Parser, ValueEnum};
 
 use configdiff::render::{json, pretty};
 use configdiff::{
-    ArrayStrategy, Change, ChangeKind, Diff, DiffOptions, Format, OpaqueChange, SetDiff, Status,
-    Value, diff, diff_streams, parse_stream_auto,
+    ArrayStrategy, Change, ChangeKind, Diff, DiffOptions, DirOptions, Format, OpaqueChange,
+    SetDiff, Status, Value, diff, diff_dirs, diff_streams, parse_stream_auto,
 };
 
 #[derive(Debug, Parser)]
 #[command(name = "configdiff", version, about, long_about = None)]
 #[allow(clippy::struct_excessive_bools)]
 struct Cli {
-    /// The original file (use `-` for stdin; only one input can be `-`).
+    /// The original file or directory (use `-` for stdin; only one input can be `-`).
     old: String,
 
-    /// The updated file (use `-` for stdin; only one input can be `-`).
+    /// The updated file or directory (use `-` for stdin; only one input can be `-`).
     new: String,
 
     /// Force the format of both inputs.
@@ -46,6 +46,10 @@ struct Cli {
     /// Ignore paths matching this glob (repeatable).
     #[arg(long = "ignore", value_name = "GLOB")]
     ignore: Vec<String>,
+
+    /// Exclude files and directories by relative path (repeatable). Directories only.
+    #[arg(long, value_name = "GLOB")]
+    exclude: Vec<String>,
 
     /// Array diffing strategy.
     #[arg(long = "array", value_enum, default_value_t = ArrayArg::Auto)]
@@ -79,7 +83,7 @@ struct Cli {
     #[arg(short, long)]
     quiet: bool,
 
-    /// Always exit 0, even when the documents differ.
+    /// Exit 0 even when there are differences. Errors still exit 2.
     #[arg(long)]
     exit_zero: bool,
 }
@@ -160,13 +164,7 @@ impl From<ArrayArg> for ArrayStrategy {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(&cli) {
-        Ok(differs) => {
-            if differs && !cli.exit_zero {
-                ExitCode::from(1)
-            } else {
-                ExitCode::SUCCESS
-            }
-        }
+        Ok(code) => code,
         Err(err) => {
             eprintln!("configdiff: {err:#}");
             ExitCode::from(2)
@@ -174,28 +172,20 @@ fn main() -> ExitCode {
     }
 }
 
-// Runs the diff; returns Ok(true) when the documents differ.
-fn run(cli: &Cli) -> Result<bool> {
+fn run(cli: &Cli) -> Result<ExitCode> {
     if cli.old == "-" && cli.new == "-" {
         bail!("only one input can be read from stdin");
     }
 
-    let old_src = read_input(&cli.old)?;
-    let new_src = read_input(&cli.new)?;
-
-    let old_fmt = resolve_format(cli.old_format.or(cli.format), &cli.old);
-    let new_fmt = resolve_format(cli.new_format.or(cli.format), &cli.new);
-
-    let old = parse_stream_auto(&old_src, old_fmt)
-        .with_context(|| format!("failed to parse {}", label(&cli.old)))?;
-    let new = parse_stream_auto(&new_src, new_fmt)
-        .with_context(|| format!("failed to parse {}", label(&cli.new)))?;
-
-    let opts = build_options(cli)?;
-    let outcome = if cli.documents || is_set(&old) || is_set(&new) {
-        Outcome::Set(diff_streams(&old, &new, &opts))
-    } else {
-        Outcome::Single(diff(&only_document(old), &only_document(new), &opts))
+    let is_dir = |spec: &str| spec != "-" && FsPath::new(spec).is_dir();
+    let outcome = match (is_dir(&cli.old), is_dir(&cli.new)) {
+        (true, true) => compare_dirs(cli)?,
+        (true, false) => bail!(not_a_directory(&cli.old, &cli.new)?),
+        (false, true) => bail!(not_a_directory(&cli.new, &cli.old)?),
+        (false, false) if !cli.exclude.is_empty() => {
+            bail!("--exclude only applies to directories")
+        }
+        (false, false) => compare_files(cli)?,
     };
 
     if !cli.quiet {
@@ -211,7 +201,68 @@ fn run(cli: &Cli) -> Result<bool> {
         }
     }
 
-    Ok(outcome.should_fail(&cli.fail_on))
+    // An incomplete comparison is never reported as success, whatever the flags.
+    if let Outcome::Set(set) = &outcome {
+        if set.has_errors() {
+            for line in pretty::render_errors(set) {
+                eprintln!("configdiff: {line}");
+            }
+            return Ok(ExitCode::from(2));
+        }
+    }
+    if outcome.should_fail(&cli.fail_on) && !cli.exit_zero {
+        return Ok(ExitCode::from(1));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+// Why a directory cannot be compared with the other input.
+fn not_a_directory(dir: &str, other: &str) -> Result<String> {
+    if other == "-" {
+        return Ok("cannot compare a directory with standard input".to_owned());
+    }
+    std::fs::metadata(other).with_context(|| format!("failed to read {other}"))?;
+    Ok(format!(
+        "cannot compare a directory with a file: {dir} is a directory and {other} is not"
+    ))
+}
+
+fn compare_dirs(cli: &Cli) -> Result<Outcome> {
+    for (flag, value) in [
+        ("--format", cli.format),
+        ("--old-format", cli.old_format),
+        ("--new-format", cli.new_format),
+    ] {
+        if value.is_some() {
+            bail!("{flag} does not apply to directories: each file's format comes from its name");
+        }
+    }
+    let opts = build_options(cli)?;
+    let dir_opts = DirOptions::default()
+        .exclude(&cli.exclude)
+        .context("invalid --exclude pattern")?;
+    let (old, new) = (FsPath::new(&cli.old), FsPath::new(&cli.new));
+    Ok(Outcome::Set(diff_dirs(old, new, &opts, &dir_opts)?))
+}
+
+fn compare_files(cli: &Cli) -> Result<Outcome> {
+    let old_src = read_input(&cli.old)?;
+    let new_src = read_input(&cli.new)?;
+
+    let old_fmt = resolve_format(cli.old_format.or(cli.format), &cli.old);
+    let new_fmt = resolve_format(cli.new_format.or(cli.format), &cli.new);
+
+    let old = parse_stream_auto(&old_src, old_fmt)
+        .with_context(|| format!("failed to parse {}", label(&cli.old)))?;
+    let new = parse_stream_auto(&new_src, new_fmt)
+        .with_context(|| format!("failed to parse {}", label(&cli.new)))?;
+
+    let opts = build_options(cli)?;
+    Ok(if cli.documents || is_set(&old) || is_set(&new) {
+        Outcome::Set(diff_streams(&old, &new, &opts))
+    } else {
+        Outcome::Single(diff(&only_document(old), &only_document(new), &opts))
+    })
 }
 
 // Null documents (an empty file, a trailing `---`) do not make a set.

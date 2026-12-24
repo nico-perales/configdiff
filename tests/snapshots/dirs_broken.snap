@@ -1,0 +1,15 @@
+exit: 2
+--- stdout ---
+x a.json (could not be read or parsed; see stderr)
+x b.yaml (could not be read or parsed; see stderr)
+~ c.yaml
+    ~ a: 1 -> 2
+
+1 change in 3 files
+2 files could not be compared
+
+--- stderr ---
+configdiff: a.json (old): JSON parse error: EOF while parsing an object at line 1 column 1
+configdiff: a.json (new): JSON parse error: EOF while parsing a list at line 1 column 1
+configdiff: b.yaml (new): YAML parse error: did not find expected ',' or ']' at line 2 column 1, while parsing a flow sequence at line 1 column 4
+

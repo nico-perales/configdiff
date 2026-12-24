@@ -1,0 +1,21 @@
+exit: 1
+--- stdout ---
+~ Cargo.toml
+    ~ package.version: "1.0.0" -> "1.1.0"
+~ chart/deploy.yaml (template, compared as text; contents differ)
++ env/prod.json
+    + debug: false
+    + limits.cpu: 2
+~ k8s/app.yaml :: Deployment web
+    ~ spec.replicas: 2 -> 3
+- k8s/app.yaml :: Service old
+    - kind: "Service"
+    - metadata.name: "old"
+- legacy.ini
+    - s.a: "1"
+~ run.sh (not a config format; contents differ)
+
+9 changes in 6 files
+
+--- stderr ---
+

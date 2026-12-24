@@ -309,3 +309,172 @@ fn a_stream_can_come_from_stdin() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("+ Service web\n"));
 }
+
+/// A fresh directory for one test, with these files in it.
+fn temp_tree(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let base = std::env::temp_dir().join(format!("configdiff_tree_{}_{name}", std::process::id()));
+    for (path, content) in files {
+        let path = base.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    base
+}
+
+#[test]
+fn directory_argument_errors() {
+    let tree = temp_tree("args", &[("old/a.json", "{}"), ("new/b.json", "{}")]);
+    let format_error = |flag: &str| {
+        format!("{flag} does not apply to directories: each file's format comes from its name")
+    };
+    for (args, message) in [
+        (
+            &["old", "new/b.json"][..],
+            "cannot compare a directory with a file: old is a directory and new/b.json is not"
+                .to_owned(),
+        ),
+        (
+            &["old/a.json", "new"],
+            "cannot compare a directory with a file: new is a directory and old/a.json is not"
+                .to_owned(),
+        ),
+        (
+            &["old", "-"],
+            "cannot compare a directory with standard input".to_owned(),
+        ),
+        (
+            &["-", "new"],
+            "cannot compare a directory with standard input".to_owned(),
+        ),
+        (&["old", "new", "-f", "json"], format_error("--format")),
+        (
+            &["old", "new", "--old-format", "json"],
+            format_error("--old-format"),
+        ),
+        (
+            &["old", "new", "--new-format", "json"],
+            format_error("--new-format"),
+        ),
+        (
+            &["old/a.json", "new/b.json", "--exclude", "x"],
+            "--exclude only applies to directories".to_owned(),
+        ),
+    ] {
+        let out = bin().current_dir(&tree).args(args).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            format!("configdiff: {message}\n"),
+            "{args:?}"
+        );
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+
+    let out = bin()
+        .current_dir(&tree)
+        .args(["old", "new", "--exclude", "a{"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.starts_with("configdiff: invalid --exclude pattern: "),
+        "{stderr}"
+    );
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn a_missing_path_next_to_a_directory_is_named() {
+    let tree = temp_tree("missing", &[("old/a.json", "{}")]);
+    for args in [["old", "nowhere"], ["nowhere", "old"]] {
+        let out = bin().current_dir(&tree).args(args).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.starts_with("configdiff: failed to read nowhere: "),
+            "{stderr}"
+        );
+        assert_eq!(out.status.code(), Some(2));
+    }
+}
+
+#[test]
+fn broken_files_always_exit_with_two() {
+    let tree = temp_tree("broken", &[("old/a.json", "{}"), ("new/a.json", "{")]);
+    for extra in [
+        &[][..],
+        &["--exit-zero"],
+        &["--fail-on", "removed"],
+        &["--quiet"],
+        &["--quiet", "--exit-zero"],
+    ] {
+        let out = bin()
+            .current_dir(&tree)
+            .args(["old", "new"])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{extra:?}");
+        assert_eq!(
+            out.stdout.is_empty(),
+            extra.contains(&"--quiet"),
+            "{extra:?}"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.starts_with("configdiff: a.json (new): JSON parse error: "),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn fail_on_counts_opaque_files() {
+    let tree = temp_tree(
+        "opaque",
+        &[
+            ("changed/old/a.sh", "1"),
+            ("changed/new/a.sh", "2"),
+            ("added/old/same", ""),
+            ("added/new/same", ""),
+            ("added/new/a.sh", "1"),
+            ("removed/new/same", ""),
+            ("removed/old/same", ""),
+            ("removed/old/a.sh", "1"),
+        ],
+    );
+    let kinds = ["added", "removed", "changed", "type-changed"];
+    for happened in &kinds[..3] {
+        for gate in kinds {
+            let out = bin()
+                .current_dir(tree.join(happened))
+                .args(["old", "new", "--fail-on", gate])
+                .output()
+                .unwrap();
+            let expected = i32::from(*happened == gate);
+            assert_eq!(out.status.code(), Some(expected), "{happened} {gate}");
+        }
+    }
+}
+
+#[test]
+fn set_mode_honours_the_exit_and_ignore_flags() {
+    let a = temp_file("sf_a.yaml", &format!("{DEPLOYMENT}---\n{SERVICE}v: 1\n"));
+    let b = temp_file("sf_b.yaml", &format!("{DEPLOYMENT}---\n{SERVICE}v: 2\n"));
+    let report = "~ Service web\n    ~ v: 1 -> 2\n\n1 change in 1 document\n";
+    for (extra, code, stdout) in [
+        (&[][..], 1, report),
+        (&["--exit-zero"], 0, report),
+        (&["--quiet"], 1, ""),
+        (&["--ignore", "v"], 0, "no differences\n"),
+    ] {
+        let out = bin()
+            .arg(&a)
+            .arg(&b)
+            .args(["--color", "never"])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{extra:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), stdout, "{extra:?}");
+    }
+}

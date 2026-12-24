@@ -1,0 +1,16 @@
+exit: 1
+--- stdout ---
+[33m~ [0m[1mCargo.toml[0m
+    [33m~ [0m[1mpackage.version[0m: "1.0.0" [2m->[0m "1.1.0"
+[33m~ [0m[1mchart/deploy.yaml[0m [2m(template, compared as text; contents differ)[0m
+[32m+ [0m[1menv/prod.json[0m
+[33m~ [0m[1mk8s/app.yaml[0m :: [1mDeployment web[0m
+    [33m~ [0m[1mspec.replicas[0m: 2 [2m->[0m 3
+[31m- [0m[1mk8s/app.yaml[0m :: [1mService old[0m
+[31m- [0m[1mlegacy.ini[0m
+[33m~ [0m[1mrun.sh[0m [2m(not a config format; contents differ)[0m
+
+7 changes in 6 files
+
+--- stderr ---
+

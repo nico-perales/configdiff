@@ -86,7 +86,103 @@ metadata: {name: api}
 const TWO_SERVICES: &str =
     "kind: Service\nmetadata: {name: api}\n---\nkind: Service\nmetadata: {name: web}\n";
 
+const TREES: &[(&str, &str)] = &[
+    (
+        "old/Cargo.toml",
+        "[package]\nname = \"api\"\nversion = \"1.0.0\"\n",
+    ),
+    (
+        "new/Cargo.toml",
+        "[package]\nname = \"api\"\nversion = \"1.1.0\"\n",
+    ),
+    ("old/chart/deploy.yaml", "replicas: {{ .Values.n }}\n"),
+    ("new/chart/deploy.yaml", "replicas: {{ .Values.count }}\n"),
+    (
+        "old/k8s/app.yaml",
+        "kind: Deployment\nmetadata: {name: web}\nspec: {replicas: 2}\n---\nkind: Service\nmetadata: {name: old}\n",
+    ),
+    (
+        "new/k8s/app.yaml",
+        "kind: Deployment\nmetadata: {name: web}\nspec: {replicas: 3}\n",
+    ),
+    ("old/legacy.ini", "[s]\na=1\n"),
+    (
+        "new/env/prod.json",
+        r#"{"debug": false, "limits": {"cpu": 2}}"#,
+    ),
+    ("old/run.sh", "echo 1\n"),
+    ("new/run.sh", "echo 2\n"),
+    ("old/same.json", "{\"a\": 1}"),
+    ("new/same.json", "{ \"a\": 1 }"),
+];
+
+const BROKEN_TREES: &[(&str, &str)] = &[
+    ("old/a.json", "{"),
+    ("new/a.json", "["),
+    ("old/b.yaml", "a: 1\n"),
+    ("new/b.yaml", "a: [1\n"),
+    ("old/c.yaml", "a: 1\n"),
+    ("new/c.yaml", "a: 2\n"),
+];
+
 const CASES: &[Case] = &[
+    Case {
+        name: "dirs_pretty",
+        files: TREES,
+        stdin: None,
+        args: &["old", "new", "--color", "never"],
+    },
+    Case {
+        name: "dirs_color",
+        files: TREES,
+        stdin: None,
+        args: &["old", "new", "--color", "always"],
+    },
+    Case {
+        name: "dirs_json",
+        files: TREES,
+        stdin: None,
+        args: &["old", "new", "-o", "json", "--color", "never"],
+    },
+    Case {
+        name: "dirs_broken",
+        files: BROKEN_TREES,
+        stdin: None,
+        args: &["old", "new", "--color", "never"],
+    },
+    Case {
+        name: "dirs_exclude",
+        files: TREES,
+        stdin: None,
+        args: &[
+            "old",
+            "new",
+            "--exclude",
+            "k8s/",
+            "--exclude",
+            "*.sh",
+            "--color",
+            "never",
+        ],
+    },
+    Case {
+        name: "dirs_expand",
+        files: TREES,
+        stdin: None,
+        args: &["old", "new", "--expand", "--color", "never"],
+    },
+    Case {
+        name: "dirs_equal",
+        files: &[("old/a.json", "{}"), ("new/a.json", "{ }")],
+        stdin: None,
+        args: &["old", "new", "--color", "never"],
+    },
+    Case {
+        name: "dir_against_file",
+        files: &[("old/a.json", "{}"), ("b.json", "{}")],
+        stdin: None,
+        args: &["old", "b.json", "--color", "never"],
+    },
     Case {
         name: "stream_pretty",
         files: STREAMS,
@@ -512,7 +608,9 @@ fn run(case: &Case) -> String {
     }
     std::fs::create_dir_all(&dir).expect("create case dir");
     for (name, content) in case.files {
-        std::fs::write(dir.join(name), content).expect("write case file");
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+        std::fs::write(path, content).expect("write case file");
     }
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_configdiff"))
