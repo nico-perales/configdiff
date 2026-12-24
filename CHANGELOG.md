@@ -46,11 +46,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   parse, glob and I/O variants of `Error` no longer expose `source()` (the detail
   is in the message), and `Error::Glob` now displays the glob parser's own message.
 - A UTF-8 byte-order mark at the start of a document is ignored. A JSON file with
-  a BOM failed to parse, and in `.env` and INI files the BOM became part of the
-  first key.
+  a BOM, or a YAML file with one before `---`, failed to parse, and in `.env` and
+  INI files the BOM became part of the first key.
 - `configdiff - -` is rejected instead of reading standard input twice and
   reporting a bogus difference.
-- Summaries use the singular for a single element: `{1 key}`, `[1 item]`.
+- Summaries use the singular for a single element: `{1 key}`, `[1 item]`. Library:
+  so does the `Display` of `Value`.
 - The README said `*` in `--ignore` globs stays within one path segment; it has
   always matched `/` too. The documentation now says so, and tests pin the behavior.
 

@@ -17,10 +17,10 @@ use configdiff::{
 #[command(name = "configdiff", version, about, long_about = None)]
 #[allow(clippy::struct_excessive_bools)]
 struct Cli {
-    /// The original file (use `-` for stdin).
+    /// The original file (use `-` for stdin; only one input can be `-`).
     old: String,
 
-    /// The updated file (use `-` for stdin).
+    /// The updated file (use `-` for stdin; only one input can be `-`).
     new: String,
 
     /// Force the format of both inputs.

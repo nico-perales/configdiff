@@ -61,7 +61,7 @@ cargo install configdiff
 configdiff <OLD> <NEW> [OPTIONS]
 ```
 
-`OLD` and `NEW` are files; use `-` for standard input. The format is inferred from
+`OLD` and `NEW` are files; use `-` for standard input (for one of them only). The format is inferred from
 each file's extension and can be overridden.
 
 ### Common examples
@@ -146,8 +146,10 @@ and array indices are segments — the node at `server.hosts[2].name` is matched
 `*` matches any run of characters, **including `/`**, so it can span segments:
 
 - `**/updated_at` — every `updated_at` key at any depth
-- `metadata/*` — everything under `metadata`
-- `server/hosts/*/name` — the `name` of every host (and any `name` deeper below one)
+- `metadata/*` — everything under `metadata`, but not `metadata` itself being added
+  or removed as a whole; use `metadata` for that
+- `server/hosts/*/updated_at` — the `updated_at` of every host (and any deeper below
+  one)
 
 This is deliberate: Kubernetes label and annotation keys contain `/`
 (`app.kubernetes.io/name`), and `metadata/annotations/*` must cover them. The
