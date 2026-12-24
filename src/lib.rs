@@ -12,7 +12,7 @@ pub mod render;
 pub use diff::{Change, ChangeKind, Diff, Summary, diff};
 pub use error::Error;
 pub use options::{ArrayStrategy, DiffOptions};
-pub use parse::{Format, parse, parse_auto};
+pub use parse::{Format, parse, parse_auto, parse_stream, parse_stream_auto};
 pub use path::{Path, Segment};
 pub use value::{Map, Value};
 

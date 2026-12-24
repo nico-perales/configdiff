@@ -354,6 +354,12 @@ const CASES: &[Case] = &[
         args: &["broken.toml", "ok.toml", "--color", "never"],
     },
     Case {
+        name: "parse_error_yaml",
+        files: &[("broken.yaml", "a: [1\n"), ("ok.yaml", "a: 1\n")],
+        stdin: None,
+        args: &["broken.yaml", "ok.yaml", "--color", "never"],
+    },
+    Case {
         name: "unknown_format",
         files: &[("a.txt", "hello"), ("b.txt", "world")],
         stdin: None,

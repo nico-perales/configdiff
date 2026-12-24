@@ -3,6 +3,8 @@
 use std::path::Path;
 use std::str::FromStr;
 
+use serde::Deserialize;
+
 use crate::error::Error;
 use crate::value::{Map, Value};
 
@@ -155,8 +157,27 @@ fn strip_dotenv_quotes(value: &str) -> String {
 }
 
 pub fn parse_auto(content: &str, hint: Option<Format>) -> Result<Value, Error> {
-    let format = hint
-        .or_else(|| Format::guess_from_content(content))
-        .ok_or_else(|| Error::UnknownFormat("<input>".to_owned()))?;
-    parse(content, format)
+    parse(content, resolve_format(content, hint)?)
+}
+
+// Every document of a YAML stream, null ones included; other formats hold one.
+pub fn parse_stream(text: &str, format: Format) -> Result<Vec<Value>, Error> {
+    if format != Format::Yaml {
+        return Ok(vec![parse(text, format)?]);
+    }
+    let mut documents = Vec::new();
+    for document in serde_norway::Deserializer::from_str(strip_bom(text)) {
+        // Must stop here: the iterator repeats a syntax error forever.
+        documents.push(Value::deserialize(document)?);
+    }
+    Ok(documents)
+}
+
+pub fn parse_stream_auto(text: &str, hint: Option<Format>) -> Result<Vec<Value>, Error> {
+    parse_stream(text, resolve_format(text, hint)?)
+}
+
+fn resolve_format(content: &str, hint: Option<Format>) -> Result<Format, Error> {
+    hint.or_else(|| Format::guess_from_content(content))
+        .ok_or_else(|| Error::UnknownFormat("<input>".to_owned()))
 }
