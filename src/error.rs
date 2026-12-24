@@ -25,6 +25,9 @@ pub enum Error {
 
     #[error("I/O error: {0}")]
     Io(std::io::Error),
+
+    #[error("cannot read directory {0}: {1}")]
+    Directory(String, std::io::Error),
 }
 
 // `toml` writes its own prefix, but only when the error has a position.

@@ -155,6 +155,15 @@ fn prepare(stream: &[Value]) -> Vec<Doc<'_>> {
     docs
 }
 
+// Whether a file needs its documents told apart: more than one, or a `List` with
+// something in it. Not so when expanding would leave nothing to report.
+pub(crate) fn has_several(stream: &[Value]) -> bool {
+    let documents = stream.iter().filter(|v| **v != Value::Null).count();
+    prepare(stream)
+        .first()
+        .is_some_and(|doc| documents > 1 || doc.item.is_some())
+}
+
 // The items of a Kubernetes `List`. One with any other field stays whole, because
 // expanding it would silently drop that field.
 fn list_items(value: &Value) -> Option<&[Value]> {

@@ -1,6 +1,7 @@
 //! configdiff: semantic diff for config files (TOML/YAML/JSON/INI/.env).
 
 mod diff;
+mod dirs;
 mod documents;
 mod error;
 mod options;
@@ -8,10 +9,12 @@ mod parse;
 mod path;
 mod set;
 mod value;
+mod walk;
 
 pub mod render;
 
 pub use diff::{Change, ChangeKind, Diff, Summary, diff};
+pub use dirs::{DirOptions, diff_dirs};
 pub use documents::{diff_documents_str, diff_streams};
 pub use error::Error;
 pub use options::{ArrayStrategy, DiffOptions};
